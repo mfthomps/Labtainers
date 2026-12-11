@@ -1,0 +1,6 @@
+#!/bin/bash
+# benign: route all off-LAN traffic through the border gateway.
+route del default 2>/dev/null
+route add default gw 10.0.1.1
+route del -host 172.17.0.1 2>/dev/null
+exit 0

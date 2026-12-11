@@ -1,0 +1,10 @@
+#!/bin/bash
+# Border gateway bootstrap: enable IP forwarding and TEE-mirror a copy of all
+# inside UDP traffic to the passive monitor (10.0.3.2), exactly as the snort
+# Labtainer does. The mirror lets the monitor run a detector without being in
+# the forwarding path.
+sysctl -w net.ipv4.ip_forward=1
+IN_IF=$(ip -o -4 addr show | awk '$4 ~ /^10\.0\.1\.1\// {print $2}')
+iptables -t mangle -A PREROUTING -i "$IN_IF" -p udp -j TEE --gateway 10.0.3.2
+route del -host 172.17.0.1 2>/dev/null
+exit 0

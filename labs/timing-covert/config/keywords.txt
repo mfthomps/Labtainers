@@ -1,0 +1,9 @@
+covert channel
+timing channel
+inter-packet delay
+data exfiltration
+network anomaly detection
+traffic analysis
+intrusion detection
+traffic shaping
+entropy

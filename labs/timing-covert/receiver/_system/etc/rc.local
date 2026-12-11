@@ -1,0 +1,6 @@
+#!/bin/bash
+# receiver: route traffic back toward the internal networks via the gateway.
+route del default 2>/dev/null
+route add default gw 10.0.2.1
+route del -host 172.17.0.1 2>/dev/null
+exit 0

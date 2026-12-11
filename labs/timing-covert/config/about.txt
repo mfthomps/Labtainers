@@ -1,0 +1,11 @@
+Timing Covert Channel (timing-covert)
+
+A compromised insider on an internal LAN exfiltrates a secret past a
+content-inspecting border gateway by encoding each bit in the inter-packet
+delay of otherwise-permitted UDP traffic. A passive monitor, fed by a gateway
+TEE mirror, runs a student-written statistical detector (entropy + regularity)
+that must distinguish the covert flow from realistic benign jitter. The gateway
+can enable a traffic-shaping (jitter) mitigation that breaks the channel.
+
+Covers: covert channels, opaque traffic analysis, network anomaly detection,
+data exfiltration, IDS vantage points, and traffic shaping as a defense.

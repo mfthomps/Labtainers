@@ -1,0 +1,36 @@
+#
+# Labtainer Dockerfile -- timing-covert : monitor
+#
+# labtainer.network2 provides: net-tools, tcpdump, python3, openssh, iproute2, sudo
+#
+ARG registry
+FROM $registry/labtainer.network2
+ARG lab
+ARG labdir
+ARG imagedir
+ARG user_name
+ARG password
+ARG apt_source
+#
+# Install the system files found in the _system directory
+#
+ADD $labdir/$imagedir/sys_tar/sys.tar /
+ADD $labdir/sys_$lab.tar.gz /
+#
+RUN useradd -ms /bin/bash $user_name
+RUN echo "$user_name:$password" | chpasswd
+RUN adduser $user_name sudo
+#
+#  **** Perform all root operations (e.g. apt-get install) before USER. ****
+#  If a build complains that python3 is missing, uncomment the two lines below.
+# ENV APT_SOURCE $apt_source
+# RUN /usr/bin/apt-source.sh && apt-get update && apt-get install -y --no-install-recommends python3
+#
+USER $user_name
+ENV HOME /home/$user_name
+ADD $labdir/$imagedir/home_tar/home.tar $HOME
+RUN rm -f $HOME/home.tar
+ADD $labdir/$lab.tar.gz $HOME
+#
+USER root
+CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]
