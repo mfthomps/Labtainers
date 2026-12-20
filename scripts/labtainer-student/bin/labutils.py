@@ -212,16 +212,24 @@ def ParameterizeMyContainer(mycontainer_name, mycontainer_image_name, container_
     command=['docker', 'exec', '-i',  running_container, cmd_path, container_user, container_password, lab_instance_seed, user_email, labname, mycontainer_name, version, display ]
     logger.debug("About to call parameterize.sh with : %s" % str(command))
     #return retval 
-    child = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    error_string = child.stderr.read().decode('utf-8')
-    if len(error_string) > 0:
-        for line in error_string.splitlines(True):
-            if  not line.startswith('[sudo]') and "LC_ALL" not in line and "ENCRYPT_METHOD" not in line:
-                logger.error('ParameterizeMyContainer %s' % line)
-                retval = False
-            else:
-                logger.debug(line)
-    out_string = child.stdout.read().decode('utf-8').strip()
+    returncode, out_string, error_string = RunCmd(command)
+    ''' parameterize.sh exits non-zero when a critical step fails, with the reason in
+        /tmp/parameterize.sh.log inside the container.  Unexpected stderr also fails the
+        container, as it always has. '''
+    if returncode != 0:
+        logger.error('ParameterizeMyContainer %s: parameterize.sh exit status %d' % (mycontainer_name, returncode))
+        retval = False
+        _, log_tail, _ = RunCmd(['docker', 'exec', running_container, 'tail', '-n', '12', '/tmp/parameterize.sh.log'])
+        for log_line in log_tail.splitlines():
+            logger.error('ParameterizeMyContainer %s parameterize.sh.log: %s' % (mycontainer_name, log_line))
+    unexpected = UnexpectedStderr(error_string, BENIGN_PARAM_STDERR)
+    for line in error_string.splitlines():
+        if returncode != 0 or line in unexpected:
+            logger.error('ParameterizeMyContainer %s' % line)
+            retval = False
+        else:
+            logger.debug(line)
+    out_string = out_string.strip()
     if len(out_string) > 0:
         logger.debug('ParameterizeMyContainer %s' % out_string)
 
@@ -240,15 +248,84 @@ def ParameterizeMyContainer(mycontainer_name, mycontainer_image_name, container_
 
     return retval
 
-def DoCmd(cmd):
-    ps = subprocess.Popen(shlex.split(cmd), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+'''
+Lines that docker and sudo write to stderr while the command still succeeds.
+They are not, by themselves, a failure.
+'''
+BENIGN_STDERR = [re.compile(r'^sudo: unable to resolve host '),
+                 re.compile(r'^WARNING: ')]
+''' additional lines historically ignored from parameterize.sh '''
+BENIGN_PARAM_STDERR = [re.compile(r'^\[sudo\]'), re.compile(r'LC_ALL'), re.compile(r'ENCRYPT_METHOD')]
+
+def UnexpectedStderr(err, also_benign=[]):
+    ''' Return the stderr lines that are not known to be harmless. '''
+    retval = []
+    for line in err.splitlines():
+        if len(line.strip()) == 0:
+            continue
+        benign = False
+        for pattern in BENIGN_STDERR + also_benign:
+            if pattern.search(line) is not None:
+                benign = True
+                break
+        if not benign:
+            retval.append(line)
+    return retval
+
+def CmdFailed(returncode, err, also_benign=[]):
+    '''
+    Did a command fail?  It failed if its exit status is not zero.  It is also
+    treated as failed if it wrote something unexpected to stderr, because some
+    of the commands run here exit zero when an inner step fails, e.g., a shell
+    script without "set -e", or a docker cp that could not read one file.
+    A line known to be harmless (see BENIGN_STDERR) does not count, so that,
+    e.g., "sudo: unable to resolve host" no longer discards a student's work.
+    '''
+    return returncode != 0 or len(UnexpectedStderr(err, also_benign)) > 0
+
+def RunCmd(cmd):
+    '''
+    Run a command, given as a string or as an argv list, and return
+    (returncode, stdout, stderr) with the output decoded.  Use CmdFailed()
+    on the result to decide whether the command worked.
+    '''
+    if not isinstance(cmd, (list, tuple)):
+        cmd = shlex.split(cmd)
+    ps = subprocess.Popen(cmd, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     output = ps.communicate()
+    return ps.returncode, output[0].decode('utf-8', 'replace'), output[1].decode('utf-8', 'replace')
+
+def RunThread(target, name, results, args):
+    '''
+    Body of a per-container worker thread.  The worker reports a failure by
+    appending False to results.  A worker that leaves through exit() or an
+    uncaught exception would otherwise append nothing: sys.exit() in a thread
+    ends only that thread, silently, and the caller would take the missing
+    result for success.  Log those, and record them as failures when a
+    results list is given.
+    '''
+    try:
+        target(*args)
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            logger.error('%s worker thread for %s exited with status %s' % (target.__name__, name, str(e.code)))
+            if results is not None:
+                results.append(False)
+    except Exception:
+        logger.error('%s worker thread for %s failed:\n%s' % (target.__name__, name, traceback.format_exc()))
+        if results is not None:
+            results.append(False)
+
+def DoCmd(cmd):
+    returncode, out, err = RunCmd(cmd)
     retval = True
-    if len(output[1]) > 0:
-        logger.error(output[1].decode('utf-8'))
+    if CmdFailed(returncode, err):
+        logger.error(err)
         retval = False
-    if len(output[0]) > 0:
-        logger.debug(output[0].decode('utf-8'))
+    elif len(err) > 0:
+        logger.debug('cmd %s succeeded, stderr was: %s' % (cmd, err))
+    if len(out) > 0:
+        logger.debug(out)
     return retval
 
 # Start my_container_name container
@@ -337,11 +414,10 @@ def DisconnectNetworkFromContainer(mycontainer_name, mysubnet_name):
     logger.debug("Disconnecting more network subnet to container %s" % mycontainer_name)
     command = "docker network disconnect %s %s" % (mysubnet_name, mycontainer_name)
     #logger.debug("Command to execute is (%s)" % command)
-    ps = subprocess.Popen(shlex.split(command), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    output = ps.communicate()
+    returncode, out, err = RunCmd(command)
     result = 0
-    if len(output[1]) > 0:
-        logger.error(output[1].decode('utf-8'))
+    if CmdFailed(returncode, err):
+        logger.error(err)
         result = 1;
     return result
 
@@ -742,16 +818,18 @@ def CreateSingleContainer(labtainer_config, start_config, container, lab_path, m
                     publish_param, clone_fullname, clone_host, volume, 
                     multi_user, num_cpu_str, cpu_set_str, new_image_name)
             logger.debug("Command to execute was (%s)" % createsinglecommand)
-            ps = subprocess.Popen(shlex.split(createsinglecommand), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-            output = ps.communicate()
-            if len(output[1]) > 0:
+            returncode, out, err = RunCmd(createsinglecommand)
+            if CmdFailed(returncode, err):
                 logger.debug('command was %s' % createsinglecommand)
-                if 'Cannot connect to the Docker daemon' in output[1].decode('utf-8'):
+                if 'Cannot connect to the Docker daemon' in err:
                     print('\n\nERROR: Docker seems not to be running.')
                     print('Try "sudo systemctl restart docker"\n\n')
-                logger.error('CreateSingleContainer %s' % output[1].decode('utf-8'))
+                logger.error('CreateSingleContainer %s' % err)
                 retval = False
                 break
+            elif len(err) > 0:
+                ''' docker created the container and warned about something, e.g., an image platform mismatch '''
+                logger.warning('CreateSingleContainer %s created, docker said: %s' % (clone_fullname, err.strip()))
             #print('result of create %s' % output[0])
 
     return retval
@@ -962,23 +1040,23 @@ def DockerCmd(cmd, noloop=False, good_error=None):
         count = 1000
     while not ok:
         #logger.debug("Command to execute is (%s)" % cmd)
-        ps = subprocess.Popen(shlex.split(cmd), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-        output = ps.communicate()
-        if len(output[1].decode('utf-8')) > 0:
+        ''' Failure is a non-zero exit status or unexpected stderr; see CmdFailed. '''
+        returncode, out, err_string = RunCmd(cmd)
+        if CmdFailed(returncode, err_string):
             count += 1
-            err_string =  output[1].decode('utf-8')
             if good_error is not None and good_error in err_string:
                 #logger.debug("Failed cmd %s BUT got good error %s" % (cmd, good_error))
                 return True 
-            logger.debug("Failed cmd %s %s" % (cmd, err_string))
+            logger.debug("Failed cmd %s status %d %s" % (cmd, returncode, err_string))
             if count > 1:
                 return False
             time.sleep(1)
         else:
            ok = True
-        if len(output[0].decode('utf-8')) > 0:
-            #logger.debug("cmd %s stdout: %s" % (cmd, output[0].decode('utf-8')))
-            out = output[0].decode('utf-8')
+           if len(err_string) > 0:
+               logger.debug("cmd %s succeeded, stderr was: %s" % (cmd, err_string))
+        if len(out) > 0:
+            #logger.debug("cmd %s stdout: %s" % (cmd, out))
             if 'unrecognized option' in out or 'Unexpected EOF' in out:
                 return False
     return True
@@ -1458,6 +1536,12 @@ def DoStartOne(labname, name, container, start_config, labtainer_config, lab_pat
                 if not WaitForTap(start_config):
                     results.append(False)
                     return
+            if IsContainerRunning(mycontainer_name):
+                ''' The lab is already up, e.g., the student ran the start command again.
+                    Leave the running container as it is; this is not a failed start. '''
+                logger.debug("Container %s is already running, leave it as is" % mycontainer_name)
+                results.append(True)
+                return
             # Start the container
             if not StartMyContainer(mycontainer_name):
                 logger.error("Container %s failed to start!\n" % mycontainer_name)
@@ -1937,8 +2021,8 @@ def DoStart(start_config, labtainer_config, lab_path,
             #logger.debug('container images got image_info %s' % image_info)
             if image_info is None:
                 print('is none, map is %s' % str(container_images))
-        t = threading.Thread(target=DoStartOne, args=(labname, name, container, start_config, labtainer_config, lab_path, 
-              student_email, quiet_start, results, auto_grade, image_info))
+        t = threading.Thread(target=RunThread, args=(DoStartOne, name, results, (labname, name, container, start_config,
+              labtainer_config, lab_path, student_email, quiet_start, results, auto_grade, image_info)))
         threads.append(t)
         t.setName(name)
         t.start()
@@ -2248,8 +2332,8 @@ def CopyAbsToResult(container_name, fname, container_user, ignore_stop_error):
     #command='docker exec %s mkdir -p /home/%s/.local/result' % (container_name, container_user)
     command='docker exec %s sudo  cp --parents %s /home/%s/.local/result' % (container_name, fname, container_user)
     #logger.debug(command)
-    child = subprocess.Popen(shlex.split(command), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    error = child.stderr.read().decode('utf-8').strip()
+    returncode, out, error = RunCmd(command)
+    error = error.strip()
     if len(error) > 0:
         if ignore_stop_error:
             logger.debug('error from docker: %s' % error)
@@ -2259,15 +2343,17 @@ def CopyAbsToResult(container_name, fname, container_user, ignore_stop_error):
             logger.debug('command was %s' % command)
     #command='docker exec %s echo "%s\n" | sudo -S chmod a+r -R /home/%s/.local/result' % (container_name, container_password, container_user)
     command='docker exec %s sudo chmod a+r -R /home/%s/.local/result' % (container_name, container_user)
-    child = subprocess.Popen(shlex.split(command), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    error = child.stderr.read().decode('utf-8').strip()
-    if len(error) > 0:
+    returncode, out, error = RunCmd(command)
+    error = error.strip()
+    if CmdFailed(returncode, error):
         if ignore_stop_error:
             logger.debug('chmod ERROR: %s' % error)
             logger.debug('command was %s' % command)
         else:
             logger.error('chmod ERROR: %s' % error)
             logger.error('command was %s' % command)
+    elif len(error) > 0:
+        logger.debug('chmod succeeded, stderr was: %s' % error)
 
 
 def CreateCopyChownZip(start_config, labtainer_config, name, container_name, container_image, container_user, 
@@ -2290,17 +2376,20 @@ def CreateCopyChownZip(start_config, labtainer_config, name, container_name, con
     #command=['docker', 'exec', '-i',  container_name, 'echo "%s\n" |' % container_password, '/usr/bin/sudo', cmd_path, container_user, container_image]
     command=['docker', 'exec', '-i',  running_container, '/usr/bin/sudo', cmd_path, container_user, container_image, str(keep_running)]
     #logger.debug('cmd: %s' % str(command))
-    child = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    output = child.communicate()
+    returncode, out, err = RunCmd(command)
     ''' TBD remaining problems with flushing stdout? '''
-    #if keep_running and len(output[0].strip()) > 0:
-    #    print('\n<<<<< You may need to stop: %s in order to obtain a complete assessment. >>>>>\n' % output[0].decode('utf-8').strip())
-    if len(output[1].strip()) > 0:
+    #if keep_running and len(out.strip()) > 0:
+    #    print('\n<<<<< You may need to stop: %s in order to obtain a complete assessment. >>>>>\n' % out.strip())
+    ''' Do not discard the student's artifacts because of a harmless warning on stderr,
+        e.g., "sudo: unable to resolve host"; see CmdFailed. '''
+    if CmdFailed(returncode, err):
         if ignore_stop_error:
-            logger.debug("Container %s fail on executing Student.py %s \n" % (running_container, output[1].decode('utf-8')))
+            logger.debug("Container %s fail on executing Student.py status %d %s \n" % (running_container, returncode, err))
         else:
-            logger.error("Container %s fail on executing %s %s \n" % (running_container, command, output[1].decode('utf-8')))
+            logger.error("Container %s fail on executing %s status %d %s \n" % (running_container, command, returncode, err))
         return None, None
+    elif len(err.strip()) > 0:
+        logger.debug("Container %s Student.py succeeded, stderr was: %s" % (running_container, err))
     #logger.debug("results from Student.py: %s" % output[0].decode('utf-8'))
     
     #out_string = output[0].strip()
@@ -2320,9 +2409,9 @@ def CreateCopyChownZip(start_config, labtainer_config, name, container_name, con
     command = ['docker', 'cp', cont_source, tmp_dir]
     # The zip filename created by Student.py has the format of e-mail.labname.zip
     #logger.debug("Command to execute is (%s)" % command)
-    child = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    error_string = child.stderr.read().decode('utf-8').strip()
-    if len(error_string) > 0:
+    returncode, out, error_string = RunCmd(command)
+    error_string = error_string.strip()
+    if CmdFailed(returncode, error_string):
         if ignore_stop_error:
             logger.debug("Container %s fail on executing cp zip file: %s\n" % (container_name, error_string))
             logger.debug("Command was (%s)" % command)
@@ -2357,13 +2446,12 @@ def CreateCopyChownZip(start_config, labtainer_config, name, container_name, con
 def StopMyContainer(container_name, ignore_stop_error):
     command = "docker stop -t 1 %s" % container_name
     #logger.debug("Command to execute is (%s)" % command)
-    ps = subprocess.Popen(shlex.split(command), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    output = ps.communicate()
-    if len(output[1].strip()) > 0:
+    returncode, out, err = RunCmd(command)
+    if CmdFailed(returncode, err):
         if ignore_stop_error:
-            logger.debug('Fail to stop container, error returned %s' % output[1].decode('utf-8'))
+            logger.debug('Fail to stop container, error returned %s' % err)
         else:
-            logger.error('Fail to stop container, error returned %s' % output[1].decode('utf-8'))
+            logger.error('Fail to stop container, error returned %s' % err)
     #if len(output[0].strip()) > 0:
     #    logger.debug('StopMyContainer stdout %s' % output[0])
     #result = subprocess.call(command, shell=True)
@@ -2790,8 +2878,10 @@ def DoStop(start_config, labtainer_config, lab_path, ignore_stop_error, run_cont
             continue
         mycontainer_name = '%s.%s.student' % (labname, container.name)
 
-        t = threading.Thread(target=DoStopOne, args=(start_config, labtainer_config, lab_path, 
-              name, container, zip_file_list, ignore_stop_error, results, keep_running))
+        ''' report a worker that dies, but pass no results list: a False there makes DoStop exit
+            before it gathers the zips of the other containers '''
+        t = threading.Thread(target=RunThread, args=(DoStopOne, name, None, (start_config, labtainer_config, lab_path,
+              name, container, zip_file_list, ignore_stop_error, results, keep_running)))
         threads.append(t)
         t.setName(name)
         t.start()
