@@ -13,6 +13,17 @@ watermark -- the watermark directory contains the watermark testing only
              Run the watermark test from the labtainer-instructor directory,
              by invoking the watermarktest.py script
 
+unit -- unit tests of the student start/stop scripts.  They need neither Docker nor a network
+        (a fake "docker" command and stub objects stand in for the containers).  Run:
+            testsets/unit/test_student_stability.py
+
+e2e -- end-to-end tests of the start / stop / grade loop on real containers.
+       student_stability_e2e.py drives labtainer, stoplab and gradelab on a multi-container lab
+       whose images are already local; its header lists the scenarios and options.
+       fake_registry_cut.py (a registry that cuts a download part way), norename_shim.c (a file
+       system on which a rename cannot replace a file) and capture_lab_smoke.py (a typed
+       telnetlab session) are helpers for cases described in their headers.
+
 simlab -- Lab performance simulation using the SimLab tool.  Requires installation of the xdotool.
            SimLab consumes files named:
            testsets/simlab/[lab]/simthis.txt , having a format of:

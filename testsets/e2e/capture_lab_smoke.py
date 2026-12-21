@@ -2,7 +2,7 @@
 '''
 keep_running smoke on a capture-graded lab (telnetlab: goals read telnet.stdout / ssh.stdout
 captured by capinout).  A student session is typed on a pty, as a terminal would.
-   keep.py <labtainer_dir> <scenario: closed|open> <out.json>
+   capture_lab_smoke.py <labtainer_dir> <scenario: closed|open> <out.json>
 closed: telnet and ssh sessions are ended before stoplab.
 open:   the telnet session is still open (a monitored command is running) at stoplab.
 '''
