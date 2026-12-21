@@ -194,6 +194,12 @@ When you want to stop working for a while or are finished and ready to turn it i
 
 The {\tt stoplab }command always displays the directory containing a file with a {\tt .lab} extension that should be provided to your instructor. It shows the current results of your work. 
 
+If {\tt stoplab} reports that one or more containers of the lab were not running, e.g., because one of them crashed, 
+the {\tt .lab} file holds the work of the other containers only, and any earlier {\tt .lab} file is kept beside it with 
+{\tt .previous} appended to its name.  As the message says, restart the lab with {\tt labtainer <labname>} and then run 
+{\tt stoplab} again to collect all of your work.  The same applies if {\tt stoplab} reports {\tt No labs are running} and names 
+a lab whose containers exist but are stopped, e.g., after the computer was restarted.
+
 The easiest way to forward the complete {\tt .lab} file to the instructor is to start a browser, e.g., Firefox, on the VM from which you
 are running Labtainers.  Then use the browser to either email the file, or upload it into an LMS system, e.g., Sakai.
 Alternately, you can configure the VM to use a shared folder, and use that to copy the {\tt .lab} file to the host computer.
