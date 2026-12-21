@@ -50,6 +50,9 @@ except:
 
 
 labtainer_dir = os.getenv('LABTAINER_DIR')
+if labtainer_dir is None:
+    print('LABTAINER_DIR not defined.  Cannot run checkwork.  Use a new terminal, or log in again, so that the Labtainers environment is set.')
+    sys.exit(1)
 scripts_dir = os.path.join(labtainer_dir, 'scripts')
 student_dir = os.path.join(scripts_dir, 'labtainer-student')
 lab_bin_dir = os.path.join(student_dir, 'lab_bin')
@@ -160,5 +163,10 @@ def main():
     return 0
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print('\n\ncheckwork was interrupted.  The lab is still running; run checkwork again when ready.')
+        sys.stdout.flush()
+        os._exit(130)
 

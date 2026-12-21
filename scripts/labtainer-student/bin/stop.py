@@ -41,6 +41,7 @@ import logging
 import LabtainerLogging
 import CurrentLab
 import argparse
+import subprocess
 
 # Usage: stop.py <labname>
 # Arguments:
@@ -85,6 +86,40 @@ def mainXX():
         current_lab.clear()
 
     return 0
+def stoppedLabs(names):
+    ''' given the names of containers that exist but are not running, name the labs they belong to '''
+    retval = []
+    for name in names:
+        name = name.strip()
+        if name.endswith('.student'):
+            lab = name.split('.')[0]
+            if lab not in retval:
+                retval.append(lab)
+    return retval
+
+def stoppedLabAdvice(lab, current_lab_name):
+    '''
+    No lab is running.  If the containers of a lab exist but are stopped (the computer was
+    restarted or shut down while the lab ran, or Docker was restarted), the student's work is
+    still in them, but no results archive was made.  Say how to get one.
+    '''
+    cmd = ['docker', 'ps', '-a', '--filter', 'status=exited', '--filter', 'status=created', '--format', '{{.Names}}']
+    try:
+        ps = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        output = ps.communicate()
+    except OSError:
+        return
+    labs = stoppedLabs(output[0].decode('utf-8', 'replace').splitlines())
+    if lab != 'all':
+        labs = [l for l in labs if l == lab]
+    elif current_lab_name in labs:
+        labs = [current_lab_name]
+    for l in labs:
+        print('The containers of the lab %s exist but are stopped, e.g., because the computer was restarted.' % l)
+        print('Work done in that lab is still in them.  To collect the results, start the lab again')
+        print('with "labtainer %s", and then stop it.' % l)
+        labutils.logger.debug('lab %s has stopped containers' % l)
+
 def main():
     parser = argparse.ArgumentParser(description='Stop a Labtainers lab.  If no arguments are provided, then all labs are stopped.')
     parser.add_argument('lab', nargs='?', default='all')
@@ -100,6 +135,7 @@ def main():
     if len(lablist) == 0:
         print('No labs are running.')
         labutils.logger.debug('No labs are running.')
+        stoppedLabAdvice(args.lab, current_lab_name)
     else:
         if args.lab == 'all':
             for lab in lablist:
@@ -130,5 +166,12 @@ def main():
     return 0
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        ''' ctrl-C.  Say where that leaves the lab instead of printing a stack trace. '''
+        print('\n\nStopping the lab was interrupted, and the results archive may not have been written.')
+        print('To collect your work: start the lab again with "labtainer <lab>", then stop it and let it finish.')
+        sys.stdout.flush()
+        os._exit(130)
 
