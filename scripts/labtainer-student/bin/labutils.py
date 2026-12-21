@@ -1459,7 +1459,9 @@ def DoStartOne(labname, name, container, start_config, labtainer_config, lab_pat
                     results.append(False)
                     return
                 NoteAlreadyRunning(labname, mycontainer_name)
-                continue
+                already_running = True
+            else:
+                already_running = False
             wait_for_tap = False
             for mysubnet_name, mysubnet_ip in container.container_nets.items():
                 if start_config.subnets[mysubnet_name].tap:
@@ -1484,6 +1486,17 @@ def DoStartOne(labname, name, container, start_config, labtainer_config, lab_pat
                 if not WaitForTap(start_config):
                     results.append(False)
                     return
+            if already_running:
+                ''' The networks were reconnected above (a no-op for those still connected), e.g., for
+                    a container left without them by an interrupted stop.  Restore the link to the X
+                    display, which the container may have lost (/tmp wiped) or which may name another
+                    display now.  Nothing else is done to a running container. '''
+                if container.x11.lower() == 'yes':
+                    cmd = "docker exec %s bash -c 'mkdir -p /var/tmp/.X11-unix /tmp/.X11-unix && ln -fs /var/tmp/.X11-unix/X%d /tmp/.X11-unix/X%d'" % (mycontainer_name, 
+                      display_num, display_num)
+                    if not DockerCmd(cmd, noloop=True):
+                        logger.warning('Could not restore the X display link in %s' % mycontainer_name)
+                continue
             # Start the container
             if not StartMyContainer(mycontainer_name):
                 logger.error("Container %s failed to start!\n" % mycontainer_name)

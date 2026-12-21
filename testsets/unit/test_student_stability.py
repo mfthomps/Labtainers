@@ -402,6 +402,30 @@ class TestAlreadyRunning(Base):
         self.assertIn('already running', ' '.join(labutils.start_notes))
         self.assertEqual(labutils.logger.errors(), '')
 
+    def test_rerun_reconnects_networks_and_display_link(self):
+        ''' a running container may have lost its networks (interrupted stop) or its X display link '''
+        os.environ['DISPLAY'] = ':7'
+        container = Obj(name='a', full_name='mylab.a.student', image_name='mylab.a.student', user='ubuntu', password='', 
+                        x11='YES', container_nets={'NET1': '10.0.0.2', 'NET2': '10.0.1.2'}, did_nets=[], clone_copies=None, clone=1, 
+                        hostname='a', no_param=False, no_gw=False, no_resolve=False, tap='no', lab_gateway=None, name_server=None)
+        self.start_config.containers = {'a': container}
+        self.start_config.subnets = {'NET1': Obj(tap=False), 'NET2': Obj(tap=False)}
+        connected, started, docker_cmds = [], [], []
+        self.patch(labutils, 'AllContainersCreated', lambda c: True)
+        self.patch(labutils, 'IsContainerRunning', lambda n: True)
+        self.patch(labutils, 'IsParameterized', lambda n: True)
+        self.patch(labutils, 'ConnectNetworkToContainer', lambda sc, name, net, ip: connected.append((name, net, ip)) or 0)
+        self.patch(labutils, 'DoCmd', lambda cmd: started.append(cmd) or True)
+        self.patch(labutils, 'DockerCmd', lambda cmd, *a, **k: docker_cmds.append(cmd) or True)
+        results = []
+        labutils.DoStartOne('mylab', 'a', container, self.start_config, self.config, '/nolab', 'me@x', True, results, False, None)
+        self.assertEqual(results, [True])
+        self.assertEqual(sorted(connected), [('mylab.a.student', 'NET1', '10.0.0.2'), ('mylab.a.student', 'NET2', '10.0.1.2')])
+        self.assertEqual(started, [], 'a running container must not be started again')
+        self.assertEqual(len(docker_cmds), 1)
+        self.assertIn('ln -fs /var/tmp/.X11-unix/X7 /tmp/.X11-unix/X7', docker_cmds[0])
+        self.assertEqual(labutils.logger.errors(), '')
+
     def test_running_but_not_parameterized_is_not_done(self):
         ''' a first start that was interrupted left the container running, not parameterized '''
         os.environ['DISPLAY'] = ':0'

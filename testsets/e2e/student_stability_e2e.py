@@ -342,17 +342,41 @@ def gui():
             'every container running': all_running(st)},
            x11_display_reachable_after_resume=x11_ok, x11=x11, start_tail=tail(out, 2))
 
+def container_nets(full):
+    ''' {network: ip} of a container '''
+    out = sh("docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}={{$v.IPAddress}} {{end}}' %s" % full)
+    return dict(p.split('=', 1) for p in out.split())
+
 def rerun():
+    ''' "labtainer <lab>" on the running lab.  First take a network away from one container (as a stop
+        interrupted between disconnecting and stopping leaves it) and, for the containers with X11,
+        remove the link to the display: the re-run is to repair both, and restart nothing. '''
     ensure_running()
+    victim = A.kill if A.kill in containers() else list(containers())[-1]
+    nets_before = container_nets(containers()[victim])
+    lost = sorted(nets_before)[0] if nets_before else None
+    if lost:
+        sh('docker network disconnect %s %s' % (lost, containers()[victim]))
+    nets_cut = container_nets(containers()[victim])
+    for short in x11_containers():
+        sh("docker exec %s bash -c 'rm -f /tmp/.X11-unix/X*'" % containers()[short])
+    x11_cut_ok, _ = x11_probe() if x11_containers() else (None, {})
     before = state()
     rc, out, secs = labtainer('-q')
     after = state()
-    record('rerun (labtainer on a running lab)',
-           {'exit 0': rc == 0,
-            'says the lab is already running': 'already running' in out,
-            'no ERROR lines': 'ERROR' not in out,
-            'no container restarted (same id and StartedAt)': before == after and all_running(after)},
-           output=tail(out, 10))
+    nets_after = container_nets(containers()[victim])
+    x11_ok, x11 = x11_probe() if x11_containers() else (None, {})
+    checks = {'exit 0': rc == 0,
+              'says the lab is already running': 'already running' in out,
+              'no ERROR lines': 'ERROR' not in out,
+              'no container restarted (same id and StartedAt)': before == after and all_running(after),
+              'the test did take a network away from %s' % victim: lost is not None and lost not in nets_cut,
+              'the re-run reconnected it, with the same address': nets_after == nets_before}
+    if x11_ok is not None:
+        checks['the test did break the X display link'] = x11_cut_ok is False
+        checks['the re-run restored it: each X11 container reaches the display again'] = x11_ok
+    record('rerun (labtainer on a running lab)', checks, networks_before=nets_before, networks_after_disconnect=nets_cut,
+           networks_after_rerun=nets_after, x11_after_rerun=x11, output=tail(out, 10)[:3])
 
 def dead():
     victim = A.kill
