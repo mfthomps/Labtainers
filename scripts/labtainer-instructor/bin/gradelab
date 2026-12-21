@@ -125,9 +125,8 @@ def CopyStudentArtifacts(labtainer_config, container_name, labname, regress_test
             logger.error('chown of zip failed %s' % new_fname)
 
 def InstDocsToHostDir(labname, labtainer_config, lab_path):
-    xfer_dir = os.path.join(labtainer_config.host_home_xfer, labname)
-    username = getpass.getuser()
-    host_home_xfer = '/home/%s/%s' % (username, xfer_dir)
+    ''' beneath $HOME, which is not always /home/<user> '''
+    host_home_xfer = labutils.HostXferDir(labtainer_config, labname)
     logger.debug("path to work with is (%s)" % host_home_xfer)
     logger.debug("labname is (%s)" % labname)
     docsdir_created = False
@@ -243,7 +242,8 @@ def copyChownGradesFile(labtainer_config, labname, grade_container, container_us
 
     # Copy <labname>.grades.txt file
     grade_filename = '/home/%s/%s.grades.txt' % (container_user, labname)
-    command = "docker cp %s:%s /home/%s/%s" % (grade_container, grade_filename, username, host_home_xfer)
+    host_xfer_dir = labutils.HostXferDir(labtainer_config, labname)
+    command = "docker cp %s:%s %s/" % (grade_container, grade_filename, host_xfer_dir)
     logger.debug("Command to execute is (%s)" % command)
     result = subprocess.call(shlex.split(command))
     logger.debug("Result of subprocess.Popen exec cp %s.grades.txt file is %s" % (labname, result))
@@ -258,7 +258,7 @@ def copyChownGradesFile(labtainer_config, labname, grade_container, container_us
     if copy_json:
         # Copy <labname>.grades.json file
         gradejson_filename = '/home/%s/%s.grades.json' % (container_user, labname)
-        command = "docker cp %s:%s /home/%s/%s" % (grade_container, gradejson_filename, username, host_home_xfer)
+        command = "docker cp %s:%s %s/" % (grade_container, gradejson_filename, host_xfer_dir)
         logger.debug("Command to execute is (%s)" % command)
         result = subprocess.call(shlex.split(command))
         logger.debug("Result of subprocess.Popen exec cp %s.grades.json file is %s" % (labname, result))
@@ -287,7 +287,7 @@ def autoGrade(grade_container, lab_path, labtainer_config, labname, copy_json, c
     else:
         copyChownGradesFile(labtainer_config, labname, grade_container, 'instructor', copy_json)
         username = getpass.getuser()
-        host_xfer = os.path.join('/home', username, labtainer_config.host_home_xfer, labname)
+        host_xfer = labutils.HostXferDir(labtainer_config, labname)
         fglob = glob.glob(host_xfer+'/*grades.txt')
         if len(fglob) == 0:
             print('No grades.txt file at %s' % host_xfer)

@@ -289,5 +289,15 @@ def main():
     return 0
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        ''' ctrl-C.  Say where that leaves the lab instead of printing a stack trace.  Containers may be partly started. '''
+        print('\n\nThe start of the lab was interrupted.')
+        print('To continue, run the same labtainer command again.  If that reports containers that are')
+        print('not parameterized, the first start did not finish: use "labtainer -r <lab>" to start')
+        print('the lab afresh (no lab work existed yet in that case).')
+        sys.stdout.flush()
+        ''' do not wait for the container start threads '''
+        os._exit(130)
 

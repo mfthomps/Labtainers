@@ -21,19 +21,47 @@ def log(s, logger):
     if logger is not None:
         logger.debug(s)
  
+def explainFailure(full_image_name, error, logger):
+    ''' Report a failed pull, with the cause and what the user can do about it. '''
+    error = str(error).strip()
+    low = error.lower()
+    if 'no space left' in low:
+        advice = 'The disk is full.  Free some space and try again; "docker system df" shows how much Docker uses, \nand "docker image prune" removes images that are no longer used.'
+    elif 'toomanyrequests' in low or 'rate limit' in low or 'too many requests' in low:
+        advice = 'The registry limits how many images can be downloaded in a period of time, and that limit was reached. \nWait a while (the Docker Hub limit is counted over six hours) and try again.'
+    elif 'not found' in low or 'manifest unknown' in low or 'access denied' in low or 'unauthorized' in low:
+        advice = 'The image does not exist in the registry, or it requires a login.'
+    else:
+        advice = 'There may be a network problem.  Check the network connection and try again.'
+    msg = 'Failed Docker pull of %s: %s\n%s' % (full_image_name, error, advice)
+    print(msg)
+    log(msg, logger)
+
 def pull(full_image_name, logger=None):
-    client = docker.from_env()
-    #image = client.images.pull(full)
-    #print(image.id)
     layers = []
     old_index = 0
     try:
+        client = docker.from_env()
         pull_result = client.api.pull(full_image_name, stream=True, decode=True)
-    except:
-        print('Failed Docker pull of %s, network problem or image does not exist.' % full_image_name)
-        log(('Failed Docker pull of %s, network problem or image does not exist.' % full_image_name),logger)
+    except Exception as e:
+        explainFailure(full_image_name, e, logger)
         return False
+    try:
+        return showProgress(full_image_name, pull_result, layers, old_index, logger)
+    except Exception as e:
+        ''' e.g., the connection was lost part way through '''
+        show()
+        explainFailure(full_image_name, e, logger)
+        return False
+
+def showProgress(full_image_name, pull_result, layers, old_index, logger):
     for line in pull_result:
+        if 'error' in line:
+            ''' The pull failed part way through, e.g., the disk filled up or the registry refused.
+                These lines have no status, and were taken for success. '''
+            show()
+            explainFailure(full_image_name, line['error'], logger)
+            return False
         if 'status' not in line:
             continue
         status = line['status']
@@ -46,6 +74,8 @@ def pull(full_image_name, logger=None):
         #    continue
         #elif status.startswith('Wait'):
         #    continue
+        if 'id' not in line:
+            continue
         index = 0
         thisid = line['id']
         i = 0

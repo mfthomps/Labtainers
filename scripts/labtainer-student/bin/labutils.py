@@ -209,6 +209,9 @@ def ParameterizeMyContainer(mycontainer_name, mycontainer_image_name, container_
         if image_info.version is not None:
             version = image_info.version
     display = os.getenv('DISPLAY')
+    if display is None:
+        ''' no X display, e.g., a lab without GUI applications started over ssh.  Popen cannot take None. '''
+        display = ''
     command=['docker', 'exec', '-i',  running_container, cmd_path, container_user, container_password, lab_instance_seed, user_email, labname, mycontainer_name, version, display ]
     logger.debug("About to call parameterize.sh with : %s" % str(command))
     #return retval 
@@ -347,8 +350,16 @@ def DisconnectNetworkFromContainer(mycontainer_name, mysubnet_name):
 
 def SetXhost():
     ''' allow container root users to access xserver '''
+    if not os.getenv('DISPLAY'):
+        logger.debug('SetXhost: DISPLAY is not set, nothing to do')
+        return
     cmd = 'xhost'
-    ps = subprocess.Popen(shlex.split(cmd), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        ps = subprocess.Popen(shlex.split(cmd), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    except OSError as e:
+        ''' xhost is not installed.  Not fatal: only GUI applications started as root in a container need it. '''
+        logger.warning('Could not run xhost (%s).  GUI applications in the lab may fail to open a window.' % str(e))
+        return
     output = ps.communicate()
     if not 'LOCAL:' in output[0].decode('utf-8'):
         cmd = 'xhost local:root'
@@ -857,7 +868,8 @@ def CreateSubnets(start_config):
                         logger.error("Please stop the lab %s and try again." % lablist)
                         sys.exit(1)
         else:
-            logger.error("Already exists! Not creating %s subnet at %s!\n" % (subnet_name, subnet_network_mask))
+            ''' expected when a lab is resumed, e.g., after a reboot, or started while it is running: not an error '''
+            logger.debug("Network %s already exists, not creating it at %s" % (subnet_name, subnet_network_mask))
     return has_tap
 def RemoveSubnets(subnets, ignore_stop_error):
     for subnet_name in subnets:
@@ -937,7 +949,10 @@ def ParamForStudent(lab_master_seed, mycontainer_name, container, labname,
 
     if container.wait_for is not None:
         logger.debug('waiting for %s to finish parameterizing' % container.wait_for)
-        WaitStartSync(container.wait_for)
+        if not WaitStartSync(container.wait_for, labname):
+            logger.error('Container %s waits for container %s (WAIT_FOR), which did not finish its initialization.' % (mycontainer_name, 
+                         container.wait_for))
+            return False
 
     if not ParameterizeMyContainer(mycontainer_name, container.image_name, container.user, 
                                    container.password, mymd5_hex_string,
@@ -1083,10 +1098,9 @@ def CopyStudentArtifacts(labtainer_config, mycontainer_name, labname, container_
         logger.error("Failed to create is_grade_container in container %s!\n" % mycontainer_name)
         sys.exit(1)
 
-    username = getpass.getuser()
-    xfer_dir = os.path.join(labtainer_config.host_home_xfer, labname)
-    zip_filelist = glob.glob('/home/%s/%s/*.zip' % (username, xfer_dir))
-    lab_filelist = glob.glob('/home/%s/%s/*.lab' % (username, xfer_dir))
+    xfer_dir = HostXferDir(labtainer_config, labname)
+    zip_filelist = glob.glob('%s/*.zip' % xfer_dir)
+    lab_filelist = glob.glob('%s/*.lab' % xfer_dir)
     zip_filelist.extend(lab_filelist)
     logger.debug("filenames is (%s)" % zip_filelist)
     # Copy zip files from 'Shared' folder to 'home/$CONTAINER_USER'
@@ -1382,12 +1396,13 @@ def DoStartOne(labname, name, container, start_config, labtainer_config, lab_pat
         haveContainer = AllContainersCreated(container)
         logger.debug("DoStart for %s AllContainersCreated result (%s)" % (container.name, haveContainer))
 
-        display = os.getenv('DISPLAY')
-        if ':' in display:
-            display = display.split(':')[1]
-            display_num = int(float(display))
-        else:
-            logger.error('could not get display number from %s' % os.getenv('DISPLAY'))
+        display_num = GetDisplayNum()
+        if display_num is None and container.x11.lower() == 'yes':
+            ''' Only a container with GUI applications needs the display.  Report the failure
+                (a bare return here left the start looking successful with nothing started). '''
+            logger.error('Container %s runs GUI applications, but DISPLAY (%s) does not name an X display.' % (container.name, 
+                         os.getenv('DISPLAY')))
+            results.append(False)
             return 
         # Set need_seeds=False first
         need_seeds=False
@@ -1434,6 +1449,17 @@ def DoStartOne(labname, name, container, start_config, labtainer_config, lab_pat
         num_containers = len(start_config.containers.items())
         clone_names = GetContainerCloneNames(container)
         for mycontainer_name in clone_names:
+            if not need_seeds and IsContainerRunning(mycontainer_name):
+                ''' The lab, or part of it, is already running, e.g., the student ran "labtainer <lab>"
+                    again to get the terminals back, or to restart a container that died.
+                    Leave the running container as it is; any stopped container is started below. '''
+                if not container.no_param and not IsParameterized(mycontainer_name):
+                    ''' running, but its first start did not finish, e.g., it was interrupted '''
+                    NotParameterized(mycontainer_name)
+                    results.append(False)
+                    return
+                NoteAlreadyRunning(labname, mycontainer_name)
+                continue
             wait_for_tap = False
             for mysubnet_name, mysubnet_ip in container.container_nets.items():
                 if start_config.subnets[mysubnet_name].tap:
@@ -1482,24 +1508,18 @@ def DoStartOne(labname, name, container, start_config, labtainer_config, lab_pat
             if not container.no_param: 
                 clone_need_seeds = need_seeds
                 if not clone_need_seeds:
-                    cmd = "docker exec %s bash -c 'ls -l /var/labtainer/did_param'" % (mycontainer_name)
-                    if not DockerCmd(cmd):
-                       print('One or more containers exists but are not parameterized.')
-                       print('Please restart this lab with the "-r" option.')
-                       DoStop(start_config, labtainer_config, lab_path, False)
-                       logger.error('One or more containers exists but not parameterized.')
+                    if not IsParameterized(mycontainer_name):
+                       NotParameterized(mycontainer_name)
                        results.append(False)
                        return
         
                 # If the container is just created, then use the previous user's e-mail
                 # then parameterize the container
-                elif quiet_start and clone_need_seeds:
-                    ParamForStudent(start_config.lab_master_seed, mycontainer_name, container,
-                                    labname, student_email, lab_path, name, image_info, num_containers)
-                
                 elif clone_need_seeds:
-                    ParamForStudent(start_config.lab_master_seed, mycontainer_name, container,
-                                                     labname, student_email, lab_path, name, image_info, num_containers)
+                    if ParamForStudent(start_config.lab_master_seed, mycontainer_name, container,
+                                       labname, student_email, lab_path, name, image_info, num_containers) is False:
+                        results.append(False)
+                        return
 
             if container.no_gw:
                 cmd = "docker exec %s bash -c 'sudo /bin/ip route del 0/0'" % (mycontainer_name)
@@ -1859,10 +1879,82 @@ def ClearStartSync():
     except os.error:
         logger.error("did not expect to find dir %s" % sync_dir)
     
-def WaitStartSync(container):
+def WaitStartSync(container, labname=None):
+    '''
+    Wait until the named container has been parameterized by its start thread.
+    Return False, instead of waiting forever, if that thread is gone without having
+    done so, e.g., the container failed to start or to parameterize.  If the container
+    was parameterized by an earlier start of the lab (so no thread will signal it now),
+    there is nothing to wait for.
+    '''
     wait_dir = os.path.join(GetStartSyncDir(), container)
     while not os.path.isdir(wait_dir):
+        if start_threads_launched.is_set() and not StartThreadAlive(container):
+            ''' look again, the thread may have finished between the two checks '''
+            if os.path.isdir(wait_dir):
+                break
+            if labname is not None:
+                cmd = "docker exec %s.%s.student bash -c 'ls -d /var/labtainer/did_param'" % (labname, container)
+                if DockerCmd(cmd, noloop=True):
+                    logger.debug('%s was parameterized by an earlier start, do not wait for it' % container)
+                    break
+            return False
         time.sleep(1)
+    return True
+
+''' set by DoStart once it has created the start thread of every container '''
+start_threads_launched = threading.Event()
+
+def IsParameterized(mycontainer_name):
+    ''' has the (running) container been parameterized? '''
+    cmd = "docker exec %s bash -c 'ls -l /var/labtainer/did_param'" % (mycontainer_name)
+    return DockerCmd(cmd)
+
+def NotParameterized(mycontainer_name):
+    ''' A container exists whose first start did not finish, e.g., it was interrupted.  Only a redo
+        gets the lab going.  DoStart stops the lab, since this fails the start. '''
+    AddStartNote('One or more containers exists but are not parameterized: the first start of this lab did not finish.\n'
+                 'Please restart this lab with the "-r" option.')
+    logger.error('Container %s exists but is not parameterized.' % mycontainer_name)
+
+''' Messages for the student from the per-container start threads.  DoStart prints them when the
+    threads are done; printed from a thread, they would be overwritten by the progress line. '''
+start_notes = []
+start_notes_lock = threading.Lock()
+def AddStartNote(note):
+    with start_notes_lock:
+        if note not in start_notes:
+            start_notes.append(note)
+
+def StartThreadAlive(container):
+    ''' is the DoStartOne thread of the named container (see DoStart) still running? '''
+    for t in threading.enumerate():
+        if t.name == container and t.is_alive():
+            return True
+    return False
+
+def NoteAlreadyRunning(labname, mycontainer_name):
+    ''' tell the student, once, that the lab was found running '''
+    logger.debug('Container %s is already running, leave it as it is' % mycontainer_name)
+    AddStartNote('Lab %s is already running.  Its running containers are left as they are.' % labname)
+
+def GetDisplayNum():
+    ''' the number of the X display named by DISPLAY, or None if there is no usable DISPLAY '''
+    display = os.getenv('DISPLAY')
+    if display is None or ':' not in display:
+        return None
+    try:
+        return int(float(display.rsplit(':', 1)[1]))
+    except ValueError:
+        return None
+
+def HostXferDir(labtainer_config, labname):
+    ''' The host directory that receives the results of a lab.  It is beneath the home
+        directory of the user, which is not always /home/<user>. '''
+    home = os.environ.get('HOME')
+    if home is None or len(home) == 0:
+        home = os.path.expanduser('~')
+    return os.path.join(home, labtainer_config.host_home_xfer, labname).rstrip('/')
 
 def CreateStartSync(container):
     my_dir = os.path.join(GetStartSyncDir(), container)
@@ -1920,6 +2012,8 @@ def DoStart(start_config, labtainer_config, lab_path,
     results = []
     if has_multi_container:
         container_warning_printed = False
+    start_threads_launched.clear()
+    del start_notes[:]
     start_config, student_email = CheckEmailReloadStartConfig(start_config, quiet_start, lab_path, 
                                       labtainer_config, logger, servers, clone_count)    
     for name, container in start_config.containers.items():
@@ -1942,6 +2036,7 @@ def DoStart(start_config, labtainer_config, lab_path,
         threads.append(t)
         t.setName(name)
         t.start()
+    start_threads_launched.set()
     logger.debug('started all')
     progress = 'Started %d containers, %d completed initialization, please wait...\n' % (len(threads), 0)
     sys.stdout.write(progress)
@@ -1949,13 +2044,21 @@ def DoStart(start_config, labtainer_config, lab_path,
         t.join()
         logger.debug('joined %s' % t.getName())
     dockerPull.moveUp(1)
-    progress = 'Started %d containers, %d completed initialization. Done.\n' % (len(threads), len(threads))
+    if False in results:
+        progress = 'Started %d containers, at least one failed.\n' % (len(threads))
+    else:
+        progress = 'Started %d containers, %d completed initialization. Done.\n' % (len(threads), len(threads))
     dockerPull.clearLine()
     sys.stdout.write(progress)
+    for note in start_notes:
+        print(note)
 
     if False in results:
-        DoStop(start_config, labtainer_config, lab_path, False, run_container, servers)
+        ''' Stop what did start.  Errors from that stop are not news (the start failed, so containers
+            may well not be running), and its advice on collecting results does not apply. '''
+        DoStop(start_config, labtainer_config, lab_path, True, run_container, servers)
         logger.error('DoStartOne has at least one failure!')
+        print('The lab did not start; see the messages above.  Details are in $LABTAINER_DIR/logs/labtainer.log')
         sys.exit(1)
 
 
@@ -2018,11 +2121,11 @@ def CopyChownGradesFile(start_config, labtainer_config, name, container_name, co
     host_home_xfer = os.path.join(labtainer_config.host_home_xfer, start_config.labname)
     labname = start_config.labname
 
-    username = getpass.getuser()
+    host_xfer_dir = HostXferDir(labtainer_config, labname)
 
     # Copy <labname>.grades.txt file
     grade_filename = '/home/%s/%s.grades.txt' % (container_user, labname)
-    command = "docker cp %s:%s /home/%s/%s" % (container_name, grade_filename, username, host_home_xfer)
+    command = "docker cp %s:%s %s/" % (container_name, grade_filename, host_xfer_dir)
     #logger.debug("Command to execute is (%s)" % command)
     result = subprocess.call(shlex.split(command))
     logger.debug("Result of subprocess.Popen exec cp %s.grades.txt file is %s" % (labname, result))
@@ -2045,7 +2148,7 @@ def CopyChownGradesFile(start_config, labtainer_config, name, container_name, co
 
     # Copy <labname>.grades.json file
     gradejson_filename = '/home/%s/%s.grades.json' % (container_user, labname)
-    command = "docker cp %s:%s /home/%s/%s" % (container_name, gradejson_filename, username, host_home_xfer)
+    command = "docker cp %s:%s %s/" % (container_name, gradejson_filename, host_xfer_dir)
     #logger.debug("Command to execute is (%s)" % command)
     result = subprocess.call(shlex.split(command))
     logger.debug("Result of subprocess.Popen exec cp %s.grades.json file is %s" % (labname, result))
@@ -2058,6 +2161,45 @@ def CopyChownGradesFile(start_config, labtainer_config, name, container_name, co
             else:
                 logger.warning("Container %s fail on executing cp %s.grades.json file!\n" % (container_name, labname))
         return
+
+def CheckX11Usable():
+    ''' The lab has a container that runs GUI applications.  Exit, with advice, if the host has no X display for them. '''
+    if GetDisplayNum() is None:
+        print('This lab runs GUI applications, but the DISPLAY environment variable (%s) does not name an X display.' % os.getenv('DISPLAY'))
+        print('Start the lab from a terminal window on the graphical desktop of the Linux host (not, e.g., from a plain ssh session).')
+        print('Nothing was changed.')
+        logger.debug('x11 lab and no usable DISPLAY <%s>' % os.getenv('DISPLAY'))
+        exit(1)
+    try:
+        sockets = os.listdir('/tmp/.X11-unix')
+    except OSError:
+        sockets = []
+    if len(sockets) == 0:
+        print('Cannot create X11 windows, the socket is missing.  Try rebooting your VM')
+        logger.debug('Cannot create X11 windows, the socket is missing.  Try rebooting your VM')
+        exit(1)
+
+def ReplaceFile(src, dst):
+    '''
+    Move src onto dst.  os.replace is atomic, but some file systems on which the results
+    directory may live (the Instructor Guide suggests a link to a VirtualBox shared folder)
+    do not let a rename replace an existing file.  Then remove the destination first, and
+    as a last resort copy.
+    '''
+    try:
+        os.replace(src, dst)
+        return
+    except OSError as e:
+        logger.debug('os.replace %s to %s failed (%s), try remove and rename' % (src, dst, str(e)))
+    try:
+        if os.path.exists(dst):
+            os.remove(dst)
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        logger.debug('rename %s to %s failed (%s), copy' % (src, dst, str(e)))
+    shutil.copyfile(src, dst)
+    os.remove(src)
 
 def StartLab(lab_path, force_build=False, is_redo=False, quiet_start=False,
              run_container=None, servers=None, clone_count=None, auto_grade=False, debug_grade=False):
@@ -2085,6 +2227,11 @@ def StartLab(lab_path, force_build=False, is_redo=False, quiet_start=False,
             logger.debug('Cached start.config removed %s' % my_start_config)
             os.remove(my_start_config)
        
+    ''' Check for a usable X display before anything is removed (a redo deletes the containers) or downloaded. '''
+    for name, container in start_config.containers.items():
+        if not SkipContainer(run_container, name, start_config, servers) and container.x11.lower() == 'yes':
+            CheckX11Usable()
+            break
     x11 = False
     container_images = {} 
     for name, container in start_config.containers.items():
@@ -2124,7 +2271,12 @@ def StartLab(lab_path, force_build=False, is_redo=False, quiet_start=False,
                 print('and then try starting the lab again.') 
                 exit(0)
             if not image_info.local:
-                pullDockerImage(container_registry, mycontainer_image_name)
+                if not pullDockerImage(container_registry, mycontainer_image_name):
+                    ''' Without its image the container cannot be created; stop here, before anything is created. '''
+                    logger.error('Could not download the image %s/%s needed by the lab.  The lab was not started.' % (container_registry, 
+                                 mycontainer_image_name))
+                    print('Nothing was changed.  Once the problem reported above is fixed, start the lab again.')
+                    exit(1)
         else:
             logger.error('Could not find image info for %s' % name)
             exit(1)
@@ -2132,13 +2284,6 @@ def StartLab(lab_path, force_build=False, is_redo=False, quiet_start=False,
     # Check existence of /home/$USER/$HOST_HOME_XFER directory - create if necessary
     host_xfer_dir = '%s/%s' % (myhomedir, host_home_xfer)
     CreateHostHomeXfer(host_xfer_dir)
-    if x11:
-        sockets = os.listdir('/tmp/.X11-unix')
-        if len(sockets) == 0:
-            print('Cannot create X11 windows, the socket is missing.  Try rebooting your VM')
-            logger.debug('Cannot create X11 windows, the socket is missing.  Try rebooting your VM')
-            exit(1)
-
     DoStart(start_config, labtainer_config, lab_path, quiet_start, 
             run_container, servers=servers, clone_count=clone_count, auto_grade=auto_grade, 
             debug_grade=debug_grade, container_images=container_images)
@@ -2347,11 +2492,21 @@ def CreateCopyChownZip(start_config, labtainer_config, name, container_name, con
     baseZipFilename = os.path.basename(orig_zipfilename)
     #NOTE: Use the '=' to separate e-mail+labname from the container_name
     DestZipFilename = '%s=%s.zip' % (baseZipFilename, container_name)
-    DestZipPath = os.path.join('/home', username, host_home_xfer, DestZipFilename)
-    shutil.copyfile(os.path.join(local_tmp_zip, orig_zipfilenameext), DestZipPath)
+    DestZipPath = os.path.join(HostXferDir(labtainer_config, start_config.labname), DestZipFilename)
+    try:
+        shutil.copyfile(os.path.join(local_tmp_zip, orig_zipfilenameext), DestZipPath)
+    except (OSError, IOError) as e:
+        ''' e.g., the disk is full.  Say so; an exception here would silently end this container's stop thread. '''
+        logger.error('Could not save the results of container %s to %s: %s' % (container_name, DestZipPath, str(e)))
+        if getattr(e, 'errno', None) == errno.ENOSPC:
+            logger.error('The disk is full.  Free some space (e.g., "docker system df" shows what Docker uses) and stop the lab again.')
+        try:
+            os.remove(DestZipPath)
+        except OSError:
+            pass
+        return None, None
 
-    currentContainerZipFilename = "/home/%s/%s/%s" % (username, host_home_xfer, DestZipFilename)
-    return baseZipFilename, currentContainerZipFilename
+    return baseZipFilename, DestZipPath
    
 # Stop my_container_name container
 def StopMyContainer(container_name, ignore_stop_error):
@@ -2620,11 +2775,12 @@ def DoStopOne(start_config, labtainer_config, lab_path, name, container, zip_fil
             for mycontainer_name in clone_names:
                 if not IsContainerRunning(mycontainer_name):
                     if ShouldBeRunning(start_config, container):
+                        ''' its work cannot be gathered: the stop is incomplete, whether or not that is reported as an error '''
+                        retval = False
                         if ignore_stop_error:
                             logger.debug("container %s not running\n" % (mycontainer_name))
                         else:
                             logger.error("container %s not running\n" % (mycontainer_name))
-                            retval = False
                     continue
                 if not container.no_param:
                     GatherOtherArtifacts(lab_path, name, mycontainer_name, container_user, container_password, ignore_stop_error)
@@ -2686,92 +2842,113 @@ def SynchStop(start_config, run_container=None):
             t.join()
             logger.debug('joined %s' % t.getName())
 
-def GatherZips(zip_file_list, labtainer_config, start_config, labname, lab_path):
+def GatherZips(zip_file_list, labtainer_config, start_config, labname, lab_path, partial=False):
+    '''
+    Combine the per-container zip files into the <email>.<lab>.lab results archive.
+    The archive is built beside its final name and moved into place only once it is
+    complete, and the per-container zips are removed only after that.  A failure part
+    way through, e.g., a full disk or an interrupt, therefore leaves an earlier archive
+    and the zips as they were, instead of a truncated archive.
+    If partial (the work of at least one container is missing), an earlier archive is
+    kept as <archive>.previous rather than replaced.
+    Returns the path to the archive, or None if it could not be created.
+    '''
     mycwd = os.getcwd()
     if len(zip_file_list) == 0:
         logger.error('GatherZips called without any zips')
-        return
-    try:
-        base_filename = os.path.basename(zip_file_list[0])
-    except:
-        logger.error('No basefile found in %s' % zip_file_list[0])
-        return
+        return None
+    base_filename = os.path.basename(zip_file_list[0])
     baseZipFilename = base_filename.split('=')[0]
 
-    host_home_xfer  = os.path.join(labtainer_config.host_home_xfer, labname)
-    username = getpass.getuser()
-    xfer_dir = "/home/%s/%s" % (username, host_home_xfer)
+    xfer_dir = HostXferDir(labtainer_config, labname)
     try:
         os.makedirs(xfer_dir)
     except:
         pass
 
-    # Create docs.zip in xfer_dir if COLLECT_DOCS is "yes"
-    if start_config.collect_docs.lower() == "yes":
-        docs_zip_file = "%s/docs.zip" % xfer_dir
-        logger.debug("Zipping docs directory to %s" % docs_zip_file)
+    combinedZipFilename = "%s/%s.lab" % (xfer_dir, baseZipFilename)
+    tmpZipFilename = '%s.tmp' % combinedZipFilename
+    logger.debug("The combined zip filename is %s" % combinedZipFilename)
+    try:
+        # Create docs.zip in xfer_dir if COLLECT_DOCS is "yes"
+        if start_config.collect_docs.lower() == "yes":
+            docs_zip_file = "%s/docs.zip" % xfer_dir
+            logger.debug("Zipping docs directory to %s" % docs_zip_file)
 
-        docs_path = '%s/docs' % lab_path
-        if os.path.isdir(docs_path):
-            docs_zip_filelist = glob.glob('%s/*' % docs_path)
-            logger.debug(docs_zip_filelist)
+            docs_path = '%s/docs' % lab_path
+            if os.path.isdir(docs_path):
+                docs_zip_filelist = glob.glob('%s/*' % docs_path)
+                logger.debug(docs_zip_filelist)
 
-            # docs.zip file
-            docs_zipoutput = zipfile.ZipFile(docs_zip_file, "w")
-            # Go to the docs_path
-            os.chdir(docs_path)
-            for docs_fname in docs_zip_filelist:
-                docs_basefname = os.path.basename(docs_fname)
-                docs_zipoutput.write(docs_basefname, compress_type=zipfile.ZIP_DEFLATED)
-                # Note: DO NOT remove after the file is zipped
-            docs_zipoutput.close()
+                # docs.zip file
+                docs_zipoutput = zipfile.ZipFile(docs_zip_file, "w")
+                try:
+                    for docs_fname in docs_zip_filelist:
+                        docs_basefname = os.path.basename(docs_fname)
+                        docs_zipoutput.write(docs_fname, arcname=docs_basefname, compress_type=zipfile.ZIP_DEFLATED)
+                        # Note: DO NOT remove after the file is zipped
+                finally:
+                    docs_zipoutput.close()
 
-            # Add docs.zip into the zip_file_list
-            zip_file_list.append(docs_zip_file)
-        else:
-            logger.debug('no docs at %s' % docs_path)
+                # Add docs.zip into the zip_file_list
+                zip_file_list.append(docs_zip_file)
+            else:
+                logger.debug('no docs at %s' % docs_path)
 
-    # Combine all the zip files
-    logger.debug("zip_file_list is ")
-    logger.debug(zip_file_list)
-    logger.debug("baseZipFilename is (%s)" % baseZipFilename)
+        # Combine all the zip files
+        logger.debug("zip_file_list is ")
+        logger.debug(zip_file_list)
+        logger.debug("baseZipFilename is (%s)" % baseZipFilename)
+        with open(tmpZipFilename, 'w') as fh:
+            fh.write('Foil click-happy students')
+    
+        zipoutput = zipfile.ZipFile(tmpZipFilename, "a")
+        try:
+            for fname in zip_file_list:
+                basefname = os.path.basename(fname)
+                zipoutput.write(fname, arcname=basefname, compress_type=zipfile.ZIP_DEFLATED)
+
+            ''' Archive content is as it was.  Note count.json was meant to be added here, but it was looked for
+                beneath the results directory, where it never is, so no archive carries it.  Adding it changes the
+                archive and the labcount in grades.json, and is left for a change of its own. '''
+            my_labtainer_log = os.path.join('./', 'labtainer.log')
+            if os.path.exists(my_labtainer_log):
+                zipoutput.write(my_labtainer_log, arcname='labtainer.log', compress_type=zipfile.ZIP_DEFLATED)
+        finally:
+            zipoutput.close()
+        if partial and os.path.isfile(combinedZipFilename):
+            previous = '%s.previous' % combinedZipFilename
+            ReplaceFile(combinedZipFilename, previous)
+            logger.warning('The earlier results archive was kept as %s' % previous)
+        ReplaceFile(tmpZipFilename, combinedZipFilename)
+    except (OSError, IOError, zipfile.BadZipfile) as e:
+        logger.error('Could not create the results archive %s: %s' % (combinedZipFilename, str(e)))
+        if getattr(e, 'errno', None) == errno.ENOSPC:
+            logger.error('The disk is full.  Free some space (e.g., "docker system df" shows what Docker uses), restart the lab and stop it again.')
+        logger.error('The per-container results remain in %s, and any earlier archive is unchanged.' % xfer_dir)
+        try:
+            os.remove(tmpZipFilename)
+        except OSError:
+            pass
+        os.chdir(mycwd)
+        return None
+
+    ''' The archive is complete and in place, now remove what went into it. '''
+    for fname in zip_file_list:
+        try:
+            os.remove(fname)
+        except OSError:
+            pass
     oldfile = "%s/%s.zip" % (xfer_dir, baseZipFilename)
     if os.path.isfile(oldfile):
         os.remove(oldfile)
-    combinedZipFilename = "%s/%s.lab" % (xfer_dir, baseZipFilename)
-    logger.debug("The combined zip filename is %s" % combinedZipFilename)
-    with open(combinedZipFilename, 'w') as fh:
-        fh.write('Foil click-happy students')
-    
-    zipoutput = zipfile.ZipFile(combinedZipFilename, "a")
-    # Go to the xfer_dir
-    os.chdir(xfer_dir)
-    for fname in zip_file_list:
-        basefname = os.path.basename(fname)
-        zipoutput.write(basefname, compress_type=zipfile.ZIP_DEFLATED)
-        # Remove after the file is zipped
-        os.remove(basefname)
 
-    # Add count.json and labtainer.log (if they exist) to the zip file
-    count_path = LabCount.getPath('./', labname)
-    #print "count_path is %s" % count_path
-    if os.path.isfile(count_path):
-        parent = os.path.dirname(count_path)
-        os.chdir(mycwd)
-        os.chdir(parent)
-        fname = os.path.join('./', os.path.basename(count_path))
-        zipoutput.write(fname, compress_type=zipfile.ZIP_DEFLATED)
-    os.chdir(mycwd)
-    my_labtainer_log = os.path.join('./', 'labtainer.log')
-    if os.path.exists(my_labtainer_log):
-        zipoutput.write(my_labtainer_log, compress_type=zipfile.ZIP_DEFLATED)
-
-    zipoutput.close()
     post_zip = os.path.join(lab_path, 'bin', 'postzip')
     if os.path.isfile(post_zip):
          cmd = "%s %s" % (post_zip, combinedZipFilename)
          os.system(cmd)
     os.chdir(mycwd)
+    return combinedZipFilename
 
 
 def DoStop(start_config, labtainer_config, lab_path, ignore_stop_error, run_container=None, servers=None, clone_count=None, keep_running=False):
@@ -2803,23 +2980,48 @@ def DoStop(start_config, labtainer_config, lab_path, ignore_stop_error, run_cont
 
     if not keep_running:
         RemoveSubnets(start_config.subnets, ignore_stop_error)
-    if not ignore_stop_error:
-        if False in results:
-            logger.error('DoStopOne has at least one failure!')
-            sys.exit(1)
+    ''' A container that was not running (it died, or an earlier stop was interrupted) is
+        a failure.  Do not let it discard the work gathered from the other containers:
+        build the archive from what there is, then report the failure. '''
+    incomplete = False in results
+    failed = incomplete and not ignore_stop_error
 
     if len(zip_file_list) == 0:
         if ignore_stop_error:
             logger.debug('No zip files found')
         else:
             logger.error('No zip files found')
+        if failed:
+            StopFailed(labname, None)
         return None
     ''' Check for empty email identifier '''
     if zip_file_list[0].startswith('.'):
         logger.error('Missing email for student, cannot gather artifacts')
+        if failed:
+            StopFailed(labname, None)
         return None
-    GatherZips(zip_file_list, labtainer_config, start_config, labname, lab_path)
+    archive = GatherZips(zip_file_list, labtainer_config, start_config, labname, lab_path, partial=incomplete)
+    if failed:
+        StopFailed(labname, archive)
+    if archive is None:
+        if not ignore_stop_error:
+            ''' GatherZips said why.  The lab is stopped; do not report success. '''
+            print('The results archive of the lab %s was not created (see the messages above).' % labname)
+            print('Once that problem is fixed, restart the lab with "labtainer %s", then stop it again.' % labname)
+            sys.exit(1)
+        return None
     return retval
+
+def StopFailed(labname, archive):
+    ''' At least one container of the lab was not running when the lab was stopped.  Say what that means and what to do, then exit. '''
+    logger.error('DoStopOne has at least one failure!')
+    print('\nOne or more containers of the lab %s were not running (see the messages above),' % labname)
+    print('so their work could not be collected.')
+    if archive is not None:
+        print('The work of the other containers was stored in %s' % archive)
+        print('That archive is incomplete.')
+    print('To collect all of your work: restart the lab with "labtainer %s", then stop it again.' % labname)
+    sys.exit(1)
 
 # ignore_stop_error - set to 'False' : do not ignore error
 # ignore_stop_error - set to 'True' : ignore certain error encountered since it might not even be an error
