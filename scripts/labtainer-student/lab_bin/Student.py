@@ -122,7 +122,9 @@ def main():
     parser = argparse.ArgumentParser(prog='Student.py', description='Gather lab artifacts into a zip.')
     parser.add_argument('user_name', action='store', help='User name')
     parser.add_argument('container_image', action='store', help='Container image')
-    parser.add_argument('keep_running', type=bool, action='store', help='Whether the container should keep running.')
+    ''' Not type=bool: bool('False') is True, so the container was always taken to be kept running. '''
+    parser.add_argument('keep_running', type=lambda v: str(v).strip().lower() in ('true', 'yes', '1'), action='store', 
+                        help='Whether the container should keep running (True or False).')
     args = parser.parse_args()
     user_name = args.user_name
     container_image = args.container_image.split('.')[1]
