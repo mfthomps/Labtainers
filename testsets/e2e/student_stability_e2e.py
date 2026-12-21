@@ -519,12 +519,12 @@ def cleanup(report=True):
     names = list(containers().values()) + ['%s-igrader' % A.lab]
     sh('docker rm -f %s' % ' '.join(names))
     for n in networks():
-        sh('docker network rm %s' % n)
+        sh('docker network rm %s %s' % (n, n.lower()))      # docker lists them in lower case
     shutil.rmtree(os.path.join(student_dir(), '.tmp', A.lab), ignore_errors=True)
     if report:
         log('\ncleanup: containers left: [%s]  networks left: [%s]' % (
             sh("docker ps -a --format '{{.Names}}' | grep -E '^%s[.-]' | tr '\\n' ' '" % re.escape(A.lab)),
-            ' '.join(n for n in networks() if run('docker network inspect %s' % n)[0] == 0)))
+            ' '.join(n for n in networks() if run('docker network inspect %s' % n.lower())[0] == 0)))
 
 def main():
     global A
