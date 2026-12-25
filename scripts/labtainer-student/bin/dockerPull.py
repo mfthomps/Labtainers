@@ -27,6 +27,12 @@ def pull(full_image_name, logger=None):
     #print(image.id)
     layers = []
     old_index = 0
+    def toBottom():
+        # Leave the cursor on the line below the last layer line, so that what is
+        # printed next (the pull summary, the next image, a prompt) follows the
+        # progress block and does not land inside it.
+        if old_index < len(layers):
+            moveDown(len(layers) - old_index)
     try:
         pull_result = client.api.pull(full_image_name, stream=True, decode=True)
     except:
@@ -38,6 +44,10 @@ def pull(full_image_name, logger=None):
             continue
         status = line['status']
         if status.startswith('Digest:') or status.startswith('Status:'):
+            toBottom()
+            # the progress block is complete; later lines start a new one below it
+            layers = []
+            old_index = 0
             sys.stdout.write('%s\n' % status)
             continue
         if status.startswith('Already exists'):
@@ -65,7 +75,8 @@ def pull(full_image_name, logger=None):
             layers.append(thisid)
             diff = len(layers) - old_index
             if diff > 1:
-                moveDown(diff)
+                # the cursor is on the line after old_index; the new line is diff-1 below
+                moveDown(diff - 1)
             old_index = len(layers)
         clearLine()
         if status == 'Pull complete':
@@ -80,5 +91,7 @@ def pull(full_image_name, logger=None):
         #    sys.stdout.write(status+'\n')
         #elif status.startswith('Waiting'):
         #    sys.stdout.write(status+'\n')
+    toBottom()
     show()
+    sys.stdout.flush()
     return True
