@@ -1,4 +1,6 @@
-FROM mfthomps/labtainer.network
+# the registry argument selects other than the legacy registry, e.g., one holding arm64 images
+ARG registry=mfthomps
+FROM $registry/labtainer.network
 LABEL description="This is base Docker image for the Labtainer network tap."
 ADD system/bin/labdump.sh /bin/
 ADD system/bin/start_labdump.sh /bin/

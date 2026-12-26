@@ -1,14 +1,18 @@
-FROM solita/ubuntu-systemd
+# The default is published for amd64 only.  For other architectures (e.g., arm64) name an
+# image built from Dockerfile.labtainer.ubuntu-systemd, see docs/arm64/README.md
+ARG systemd_base=solita/ubuntu-systemd
+FROM $systemd_base
 LABEL description="Labtainer base image from ubuntu-systemd"
 ARG lab
 RUN mv /etc/apt/sources.list /var/tmp/
 ADD system/etc/nps.sources.list /etc/apt/sources.list
 ADD system/bin/apt-source.sh /usr/bin/apt-source.sh
+# the NPS mirror carries amd64 only; other architectures use the distribution sources (ports).
+RUN if [ "$(dpkg --print-architecture)" != "amd64" ]; then cp /var/tmp/sources.list /etc/apt/sources.list; fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     expect \
     file \
-    gcc-multilib \
     gdb \
     iputils-ping \
     less \
@@ -28,13 +32,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     locales \
     nano \
     python-pip
+# gcc-multilib (32-bit builds) exists only for amd64
+RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then apt-get install -y --no-install-recommends gcc-multilib; fi
 
 # Set the locale
 RUN locale-gen en_US.UTF-8  
 ENV LANG en_US.UTF-8  
 ENV LANGUAGE en_US:en  
 ENV LC_ALL en_US.UTF-8  
-RUN sudo pip install --upgrade pip
+# pip 20.3 is the last to support Python 2.7 (and is needed to find compatible releases of the rest).
+RUN sudo pip install --upgrade "pip<21"
 RUN sudo pip install setuptools
 RUN sudo pip install parse
 RUN pip install inotify_simple

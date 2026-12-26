@@ -1,0 +1,22 @@
+# Labs that are available for x86_64 only.  On a computer of another architecture (e.g., arm64)
+# the lab start stops with a message that gives the reason below.  Not read on x86_64.
+# Format:  labname : reason     See docs/arm64/LAB-STATUS.md
+buf64 : the exercise exploits x86-64 machine code and stack layout
+bufoverflow : the exercise uses 32-bit x86 programs and shellcode
+cgc : the services under study are 32-bit x86 programs
+cyberciege : CyberCIEGE is a Windows x86 program
+format64 : the exercise depends on the x86-64 calling convention and address layout
+formatstring : the exercise uses 32-bit x86 programs
+ghidra : the service under analysis is a 32-bit x86 program
+grassmarlin : GrassMarlin is distributed for x86-64 only
+grfics : its operator station is a Windows x86 program
+ida : IDA Free is distributed for x86-64 only
+ida2 : IDA Free is distributed for x86-64 only
+kali-test : its target system is a 32-bit x86 system image
+liveforensics : its forensics tools and base image are distributed for x86-64 only
+metasploit : its target system is a 32-bit x86 system image
+plc-traffic : GrassMarlin is distributed for x86-64 only
+printf : the exercise studies the 32-bit x86 stack
+retlibc : the exercise uses 32-bit x86 programs
+softplc2 : its HMI needs python-wxgtk2.8, which the package archive named in its Dockerfile provides for x86 only
+strace : the exercise studies x86-64 system calls of a prebuilt x86-64 program

@@ -1,4 +1,9 @@
-FROM centos/systemd
+# The default is published for amd64 only.  For other architectures (e.g., arm64) name an
+# image built from Dockerfile.labtainer.centos-systemd, see docs/arm64/README.md
+ARG systemd_base=centos/systemd
+# the Ubuntu login program for architectures other than amd64, see below
+FROM ubuntu:16.04 AS ubuntu_login
+FROM $systemd_base
 LABEL description="This is base Docker image for Labtainer CENTOS images"
 #
 # Labtainer base image for CENTOS builds
@@ -10,13 +15,25 @@ RUN mkdir /var/tmp/yum.repos.d
 RUN mv /etc/yum.repos.d/* /var/tmp/yum.repos.d
 ADD system/etc/nps.repo /etc/yum.repos.d/CentOS-Base.repo
 ADD system/bin/yum-source.sh /usr/bin/yum-source.sh
+# The NPS mirror carries x86_64 only.  Other architectures use the distribution repositories,
+# pointed at the CentOS vault (altarch), since the CentOS 7 mirror list is no longer served.
+RUN if [ "$(uname -m)" != "x86_64" ]; then \
+        sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#baseurl=http://mirror.centos.org/altarch/$releasever/|baseurl=http://vault.centos.org/altarch/7.9.2009/|' /var/tmp/yum.repos.d/CentOS-Base.repo; \
+        cp /var/tmp/yum.repos.d/CentOS-Base.repo /etc/yum.repos.d/CentOS-Base.repo; \
+    fi
 RUN yum install -y sudo rsyslog which less openssh-server openssh-clients man man-pages nano gdb file net-tools \
     python hexedit wget tcpdump nc xinetd expect tcl ghex epel-release leafpad iptables-services bind-utils dnsmasq nmap vim
+# EPEL 7 for other architectures is served from the Fedora archive
+RUN if [ "$(uname -m)" != "x86_64" ]; then \
+        sed -i -e 's/^metalink=/#metalink=/' -e 's|^#baseurl=http://download.fedoraproject.org/pub/epel/7/|baseurl=https://archives.fedoraproject.org/pub/archive/epel/7/|' /etc/yum.repos.d/epel.repo; \
+    fi
 RUN yum install -y python-pip
-RUN sudo pip install --upgrade pip
+# pip 20.3 is the last to support Python 2.7
+RUN sudo pip install --upgrade "pip<21"
 RUN sudo pip install setuptools
 RUN sudo pip install parse
-RUN pip install inotify_simple
+# releases after 1.2.1 do not install with the Python 2.7 setuptools of CentOS 7
+RUN pip install inotify_simple==1.2.1
 RUN pip install enum
 RUN systemctl enable rsyslog
 ADD system/etc/sudoers /etc/sudoers
@@ -24,6 +41,9 @@ ADD system/bin/funbuffer-8.5 /usr/bin/funbuffer
 # put in /sbin so last in path search
 # this is the ubuntu version, which seems to work on /dev/pts.
 ADD system/bin/login /sbin/login
+# system/bin/login is an x86-64 executable; elsewhere use the Ubuntu login built for the architecture
+COPY --from=ubuntu_login /bin/login /var/tmp/login.ubuntu
+RUN if [ "$(uname -m)" != "x86_64" ]; then cp /var/tmp/login.ubuntu /sbin/login; fi; rm -f /var/tmp/login.ubuntu
 # manage default gateways
 ADD system/bin/togglegw.sh /usr/bin/
 ADD system/bin/set_default_gw.sh /usr/bin/

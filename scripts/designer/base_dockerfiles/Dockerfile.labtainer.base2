@@ -1,4 +1,7 @@
-FROM jrei/systemd-ubuntu:20.04
+# The default is published for amd64 only.  For other architectures (e.g., arm64) name an
+# image built from Dockerfile.labtainer.ubuntu-systemd2, see docs/arm64/README.md
+ARG systemd_base=jrei/systemd-ubuntu:20.04
+FROM $systemd_base
 LABEL description="Labtainer base image from ubuntu-systemd Image version 2, ubuntu20.04"
 ARG lab
 #RUN mv /etc/apt/sources.list /var/tmp/
@@ -9,7 +12,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     expect \
     file \
-    gcc-multilib \
     gdb \
     iputils-ping \
     less \
@@ -28,6 +30,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     locales \
     nano \
     python3-pip
+# gcc-multilib (32-bit builds) exists only for amd64
+RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then apt-get install -y --no-install-recommends gcc-multilib; fi
 
 # Set the locale
 RUN locale-gen en_US.UTF-8  

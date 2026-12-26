@@ -1,0 +1,122 @@
+lab,arch,mode,result,run_id
+acl,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51443609433
+acl,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab error,
+arp-spoof,arm64,native,built; started 4/4; systemd running; stopped; graded (empty table: no lab steps),51446910306
+arp-spoof,arm64,emulated (qemu-user on x86_64),built; started 4/4; systemd running; shell in each container; stopped; gradelab ran,
+arp-spoof,amd64,native,build failed,
+backups,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+backups2,arm64,native,built; started 4/4; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51452748941
+bird-bgp,arm64,native,built; started 11/11; systemd running; 10 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+bird-bgp,arm64,emulated (qemu-user on x86_64),built; started 11/11; systemd partial; shell in each container; stopped; gradelab ran,
+bird-ospf,arm64,native,built; started 12/12; systemd running; 11 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+capabilities,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51443609433
+capabilities,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab error,
+capabilities,amd64,native,built; started 1/1; systemd not running; shell in each container; stopped; gradelab error,
+centos-log,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51446910306
+centos-log,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab error,
+centos-log2,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51449577658
+db-access,arm64,native,built; started 5/5; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51452748941
+db-access,arm64,emulated (qemu-user on x86_64),built; started 5/5; systemd not running; shell in each container; stopped; gradelab error,
+db-access,amd64,native,built; started 5/5; systemd not running; shell in each container; stopped; gradelab error,
+denyhost,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+denyhost,arm64,emulated (qemu-user on x86_64),built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+denyhost,amd64,native,built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+dhcp-test,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+dhcp-test,arm64,emulated (qemu-user on x86_64),built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+dhcp-test,amd64,native,built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+dmz-example,arm64,native,built; started 10/10; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51445982824
+dmz-lab,arm64,native,built; started 10/10; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51446910306
+dns,arm64,native,built; started 8/8; systemd running; 3 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+dns,arm64,emulated (qemu-user on x86_64),built; started 8/8; systemd partial; shell in each container; stopped; gradelab ran,
+dns,amd64,native,built; started 8/8; systemd partial; shell in each container; stopped; gradelab ran,
+file-deletion,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51452748941
+file-deletion,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+file-deletion,amd64,native,built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+file-integrity,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+gdb-cpp,arm64,native,built; started 1/1; systemd running; stopped; graded (empty table: no lab steps),51461127802
+gdb-cpp,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd running; shell in each container; stopped; gradelab ran,
+gdb-cpp,amd64,native,built; started 1/1; systemd running; shell in each container; stopped; gradelab ran,
+gdblesson,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51443609433
+gdblesson,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+gdblesson,amd64,native,built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+httplab,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+httplab,arm64,emulated (qemu-user on x86_64),built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+httplab,amd64,native,built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+iptables,arm64,native,built; start redirects to iptables2 (deprecated lab),51449577658
+iptables,arm64,emulated (qemu-user on x86_64),built; start redirects to iptables2,
+iptables,amd64,native,built; start redirects to iptables2,
+iptables-ics,arm64,native,built; started 4/4; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51452748941
+iptables-ics,arm64,emulated (qemu-user on x86_64),"client images built; the OpenPLC build uses sudo, which does not work under qemu-user emulation: not verified",
+iptables2,arm64,native,built; started 3/3; systemd running; stopped; gradelab error (a boolean goal with no results),51458020279
+iptables2,arm64,emulated (qemu-user on x86_64),built; started 3/3; systemd running; shell in each container; stopped; gradelab error,
+iptables2,amd64,native,build failed,
+ldap,arm64,native,built; started 4/4; systemd running; 1 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+ldap,arm64,emulated (qemu-user on x86_64),built; started 4/4; systemd partial; shell in each container; stopped; gradelab ran,
+ldap,amd64,native,built; started 4/4; systemd partial; shell in each container; stopped; gradelab ran,
+ldaptst,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51443609433
+ldaptst,arm64,emulated (qemu-user on x86_64),built; started 2/2; systemd not running; shell in each container; stopped; gradelab ran,
+local-dns,arm64,native,built; started 4/4; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+local-dns,arm64,emulated (qemu-user on x86_64),built; started 4/4; systemd not running; shell in each container; stopped; gradelab ran,
+macs-hash,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+macs-hash,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped,
+macs-hash,amd64,native,built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+mariadbtst,arm64,native,build failed,51452748941
+netflow,arm64,native,build failed,51458020279
+netflow,arm64,emulated (qemu-user on x86_64),build failed (external file download),
+network-basics,arm64,native,"built; started 2/2; systemd running; lab steps done; stopped; graded, goals met 2/2",51461127802
+network-basics,arm64,emulated (qemu-user on x86_64),built; started; ping and arp; stopped; graded (arp Y),
+network-basics,amd64,native,"built; started 2/2; systemd running; lab steps done; stopped; graded, goals met 2/2 (native x86_64, this branch)",
+nix-commands,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51443609433
+nmap-discovery,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+nmap-ssh,arm64,native,built; started 5/5; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+onewayhash,arm64,native,"built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded, goals met 1/7",51452748941
+ossec,arm64,native,built; started 3/3; systemd running; 1 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+overrun,arm64,native,built; started 1/1; systemd running; stopped; graded (empty table: no lab steps),51461127802
+packet-introspection,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51443609433
+parallel,arm64,native,built; started 1/1; systemd running; stopped; graded (empty table: no lab steps),51446910306
+pass-crack,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+pcap-lib,arm64,native,build failed,51452748941
+pcap-lib,arm64,emulated (qemu-user on x86_64),build failed (external file download),
+pcapanalysis,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+plc,arm64,native,built; started 3/3; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+plc,arm64,emulated (qemu-user on x86_64),built; started 3/3; systemd not running; shell in each container; stopped; gradelab ran,
+plc-app,arm64,native,built; started 4/4; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51443609433
+plc-forensics,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+plc-forensics-adv,arm64,native,built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+pubkey,arm64,native,"built; started 1/1; systemd skipped (cgroup v2 host); lab steps done; stopped; graded, goals met 4/10",51452748941
+pubkey,arm64,emulated (qemu-user on x86_64),"built; started; Firefox visited three sites; stopped; graded (visited 10, 3 sites Y)",
+pubkey,amd64,native,"built; started 1/1; Firefox 61 of the published amd64 base crashes its tabs on the test host, sites not visited (native x86_64, this branch)",
+quantum,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+quantum,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+radius,arm64,native,built; started 5/5; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+remote-dns,arm64,native,build failed,51444827561
+remote-dns,amd64,native,"build failed (chown /var), native x86_64, this branch",
+routing-basics,arm64,native,built; started 8/8; systemd running; 1 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+routing-basics2,arm64,native,built; started 8/8; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+setuid-env,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51452748941
+snort,arm64,native,built; started 7/7; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51458020279
+softplc,arm64,native,"built; start redirects to plc-traffic (deprecated lab), which is x86_64 only",51461127802
+softplc,arm64,emulated (qemu-user on x86_64),built; start redirects to plc-traffic and stops with the x86_64-only message,
+softplc2,arm64,native,build failed (python-wxgtk2.8); x86_64 only,51444827561
+sql-inject,arm64,native,build failed,51463761851
+sql-inject,arm64,emulated (qemu-user on x86_64),built; started 2/2; systemd not running; shell in each container; stopped; gradelab error,
+ssh-agent,arm64,native,built; started 3/3; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+ssh-tunnel,arm64,native,built; started 9/9; systemd running; stopped; graded (empty table: no lab steps),51449577658
+sshlab,arm64,native,"built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded, goals met 1/2",51452748941
+ssl,arm64,native,built; started 5/5; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+symkeylab,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+sys-log,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; gradelab error (a boolean goal with no results),51463761851
+tcpip,arm64,native,built; started 4/4; systemd running; 2 container(s) skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51446910306
+telnetlab,arm64,native,"built; started 2/2; systemd skipped (cgroup v2 host); started by hand: server: rsyslogd xinetd sshd; lab steps done; stopped; graded, goals met 3/3",51449577658
+telnetlab,arm64,emulated (qemu-user on x86_64),built; started (services started by hand); lab steps; stopped; graded Y/Y/Y,
+telnetlab,amd64,native,"built; started 2/2; systemd skipped (cgroup v2 host); started by hand: server: rsyslogd xinetd sshd; lab steps done; stopped; graded, goals met 3/3 (native x86_64, this branch)",
+users,arm64,native,built; started 1/1; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51452748941
+users,arm64,emulated (qemu-user on x86_64),built; started 1/1; systemd not running; shell in each container; stopped; gradelab ran,
+vpnlab,arm64,native,built; started 3/3; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51458020279
+vpnlab2,arm64,native,built; started 4/4; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51461127802
+webtrack,arm64,native,"built; started 2/2; systemd skipped (cgroup v2 host); stopped; graded, goals met 1/1",51463761851
+wireshark-intro,arm64,native,"built; started 1/1; systemd running; lab steps done; stopped; graded, goals met 1/1",51446910306
+wireshark-intro,arm64,emulated (qemu-user on x86_64),built; started; Wireshark GUI and tshark step; stopped; graded Y (arm64 grader),
+wireshark-intro,amd64,native,"built; started 1/1; systemd running; lab steps done; stopped; graded, goals met 1/1 (native x86_64, this branch)",
+xforge,arm64,native,built; started 4/4; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51449577658
+xsite,arm64,native,built; started 3/3; systemd skipped (cgroup v2 host); stopped; graded (empty table: no lab steps),51452748941

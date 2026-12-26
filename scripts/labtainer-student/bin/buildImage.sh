@@ -106,7 +106,16 @@ else
     mkdir $TMP_DIR/.local/result
     if [ -d $LABIMAGE_DIR/_system ]; then
         cd $LABIMAGE_DIR/_system
-        tar --atime-preserve -czvf $SYS_TAR . > $TMP_DIR/.local/sys_manifest.list
+        if [ "$(uname -m)" == "x86_64" ]; then
+            tar --atime-preserve -czvf $SYS_TAR . > $TMP_DIR/.local/sys_manifest.list
+        else
+            # Where /lib, /bin and /sbin of the base image are symbolic links into /usr, a tar entry
+            # for the directory itself replaces the link.  On architectures whose dynamic loader is
+            # reached through /lib (e.g., arm64) nothing in the image runs after that.  Leave those
+            # entries out, so the files go where the link points.
+            find . -mindepth 1 ! \( -type d \( -path ./lib -o -path ./lib64 -o -path ./bin -o -path ./sbin \) \) -print0 | \
+                tar --atime-preserve --null --no-recursion -T - -czvf $SYS_TAR > $TMP_DIR/.local/sys_manifest.list
+        fi
     else
         echo nothing at $LABIMAGE_DIR/_system
         # make empty tar

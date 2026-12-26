@@ -33,6 +33,7 @@ import logging
 import os
 import sys
 import LabtainerLogging
+import HostArch
 import traceback
 
 class ParseLabtainerConfig():
@@ -52,6 +53,7 @@ class ParseLabtainerConfig():
         self.test_registry = 'testregistry:5000'
         self.default_registry = 'labtainers'
         self.legacy_registry = 'mfthomps'
+        self.arm64_registry = None # ARM64_REGISTRY - replaces the default registry when images are arm64
         self.apt_source='archive.ubuntu.com'
         self.checkwork='yes'
         if logger != None:
@@ -63,6 +65,9 @@ class ParseLabtainerConfig():
             sys.exit(1)
         self.mylogdebug('using config file %s' % fname)
         self.get_configs(fname)
+        if self.arm64_registry is not None and HostArch.dockerArch() == 'arm64':
+            self.mylogdebug('arm64, default registry is %s' % self.arm64_registry)
+            self.default_registry = self.arm64_registry
         self.labtainer_root = os.path.dirname(os.path.dirname(os.path.dirname(fname)))
         self.finalize()
         self.validate()

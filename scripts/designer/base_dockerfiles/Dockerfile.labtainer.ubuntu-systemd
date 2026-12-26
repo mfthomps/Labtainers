@@ -1,0 +1,26 @@
+FROM ubuntu:16.04
+LABEL description="Ubuntu 16.04 with systemd, for architectures lacking a solita/ubuntu-systemd image (e.g., arm64)"
+#
+# The solita/ubuntu-systemd image used by labtainer.base is published for amd64 only.
+# This reproduces it from the multi-architecture ubuntu:16.04 image, e.g., for arm64:
+#    docker build -f Dockerfile.labtainer.ubuntu-systemd -t labtainer.ubuntu-systemd .
+# and is then named as the systemd_base build argument of Dockerfile.labtainer.base
+# See docs/arm64/README.md
+#
+ENV container docker
+RUN find /etc/systemd/system \
+    /lib/systemd/system \
+    -path '*.wants/*' \
+    -not -name '*journald*' \
+    -not -name '*systemd-tmpfiles*' \
+    -not -name '*systemd-user-sessions*' \
+    -exec rm \{} \;
+RUN apt-get update && \
+    apt-get install -y \
+    dbus && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+RUN systemctl set-default multi-user.target
+COPY system/sbin/setup /sbin/
+STOPSIGNAL SIGRTMIN+3
+CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]

@@ -2,9 +2,16 @@ ARG registry
 FROM $registry/labtainer.centos
 LABEL description="This is base Docker image for Labtainer CENTOS-hosted LAMP images"
 #
-RUN wget http://repo.mysql.com/mysql-community-release-el7-5.noarch.rpm
-RUN rpm -ivh mysql-community-release-el7-5.noarch.rpm
+# The MySQL community repository for CentOS 7 carries x86_64 only.  Other architectures use
+# the MariaDB server of the distribution, with mysqld as an alias of its service name.
+RUN if [ "$(uname -m)" = "x86_64" ]; then wget http://repo.mysql.com/mysql-community-release-el7-5.noarch.rpm && rpm -ivh mysql-community-release-el7-5.noarch.rpm; fi
 RUN yum -y update
-RUN yum install -y httpd mysql-server php php-mcrypt php-mysqlnd php-xml php-gd php-mbstring mod_ssl
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
+        yum install -y httpd mysql-server php php-mcrypt php-mysqlnd php-xml php-gd php-mbstring mod_ssl; \
+    else \
+        yum install -y httpd mariadb-server php php-mcrypt php-mysqlnd php-xml php-gd php-mbstring mod_ssl && \
+        ln -s /usr/lib/systemd/system/mariadb.service /etc/systemd/system/mysqld.service && \
+        ln -s /usr/lib/systemd/system/mariadb.service /etc/systemd/system/mysql.service; \
+    fi
 RUN systemctl enable httpd.service
 #

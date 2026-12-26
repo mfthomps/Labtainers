@@ -1,0 +1,19 @@
+ARG registry
+FROM $registry/labtainer.wireshark2
+LABEL description="Labtainer grader image on the Ubuntu 20.04 base (builds for amd64 and arm64)"
+# Dockerfile.labtainer.grader depends on a Python 3.6 package source for Ubuntu 16.04 that is no
+# longer available.  This is the same image on the second-generation base, whose Python is 3.8.
+RUN apt-get update && apt-get install -y --no-install-recommends libcanberra-gtk3-module firefox sqlite3 unzip python3-pip python3-setuptools && rm -rf /var/cache/apt/
+RUN pip3 install parse
+RUN pip3 install "Flask<2.1" "Jinja2<3.1" "MarkupSafe<2.1" "Werkzeug<2.1" "itsdangerous<2.1" Flask-Table
+ADD system/bin/firefox /usr/bin/
+# the firefox user profile which paramterize.sh will extract and remove.
+COPY system/var/tmp/home.tar /var/tmp/
+RUN systemd-machine-id-setup
+RUN useradd -ms /bin/bash instructor
+RUN echo "instructor:password" | chpasswd
+RUN adduser instructor sudo
+USER root
+# gradelab creates this container without the cgroup mounts the 20.04 systemd needs, and
+# grading uses no services: if init cannot run, stay up for gradelab's docker exec commands.
+CMD ["/bin/bash", "-c", "/sbin/init --log-target=journal 3>&1 || true; exec sleep infinity"]

@@ -64,6 +64,7 @@ sys.path.append(lab_bin_dir)
 import ParameterParser
 import InspectLocalReg
 import InspectRemoteReg
+import HostArch
 
 ''' logger is defined in whatever script that invokes the labutils '''
 global logger
@@ -1016,7 +1017,9 @@ def CopyLabBin(mycontainer_name, mycontainer_image_name, container_user, lab_pat
         os.makedirs(tmp_dir)
     except os.error:
         logger.error("did not expect to find dir %s" % tmp_dir)
-    capinout = os.path.join(parent, 'lab_sys', 'usr','sbin', 'capinout') 
+    ''' the capinout executable is per architecture, the container gets the one it can run '''
+    capinout_name = HostArch.capinoutName()
+    capinout = os.path.join(parent, 'lab_sys', 'usr','sbin', capinout_name) 
     if not os.path.isfile(capinout):
         print('\n\n********* ERROR ***********')
         print('%s is missing.  If this is a development system, you may need to' % capinout)
@@ -1027,6 +1030,9 @@ def CopyLabBin(mycontainer_name, mycontainer_image_name, container_user, lab_pat
     lab_sys_path = os.path.join(parent, 'lab_sys')
 
     cmd = 'tar cf %s -C %s usr etc bin' % (dest_tar, lab_sys_path)
+    if capinout_name != 'capinout' and os.path.isfile(capinout):
+        cmd = "tar cf %s -C %s --exclude=usr/sbin/capinout --transform=s,usr/sbin/%s$,usr/sbin/capinout, usr etc bin" % (dest_tar, 
+                 lab_sys_path, capinout_name)
     ps = subprocess.Popen(shlex.split(cmd), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     output = ps.communicate()
     if len(output[1].strip()) > 0:
@@ -1233,6 +1239,34 @@ def GetBothConfigs(lab_path, logger, servers=None, clone_count=None):
     start_config = ParseStartConfig.ParseStartConfig(start_config_path, labname, 
                        labtainer_config, logger, servers=servers, clone_count=clone_count)
     return labtainer_config, start_config
+
+def checkLabArch(labname):
+    ''' Stop, before anything is pulled or started, if the lab is listed as x86_64 only
+        and this is not an x86_64 computer.  No effect on x86_64. '''
+    arch = HostArch.dockerArch()
+    if arch == 'amd64':
+        return
+    reason = HostArch.x86OnlyReason(labname)
+    if reason is not None:
+        logger.debug('Lab %s is x86_64 only (%s), this computer is %s' % (labname, reason, arch))
+        print('\nThe %s lab is available for x86_64 only; it does not run on this %s system.' % (labname, arch))
+        print('Reason: %s.' % reason)
+        print('The labs that run on %s are listed in docs/arm64/LAB-STATUS.md' % arch)
+        exit(1)
+
+def checkImageArch(image_name, labname):
+    ''' Is the local image something this computer can run?  Otherwise the container would
+        fail with an obscure exec format error. '''
+    want = HostArch.dockerArch()
+    have = HostArch.imageArch(image_name)
+    if have is not None and have != want:
+        logger.error('Image %s is %s, this computer needs %s' % (image_name, have, want))
+        print('\nThe %s lab cannot be run on this computer.' % labname)
+        print('Its image %s is built for %s processors, and this computer needs %s.' % (image_name, have, want))
+        if want != 'amd64':
+            print('The lab may not be available for %s, see docs/arm64/LAB-STATUS.md' % want)
+        return False
+    return True
 
 def pullDockerImage(registry, image_name):
     image = '%s/%s' % (registry, image_name)
@@ -2068,6 +2102,7 @@ def StartLab(lab_path, force_build=False, is_redo=False, quiet_start=False,
     logger.debug("current user's home directory for %s" % myhomedir)
     logger.debug("ParseStartConfig for %s" % labname)
     isValidLab(lab_path)
+    checkLabArch(labname)
 
     lab_count = LabCount.addCount('./', labname, is_redo, logger)
     if lab_count == 1:
@@ -2125,8 +2160,12 @@ def StartLab(lab_path, force_build=False, is_redo=False, quiet_start=False,
                 exit(0)
             if not image_info.local:
                 pullDockerImage(container_registry, mycontainer_image_name)
+            if not checkImageArch(image_info.name, labname):
+                exit(1)
         else:
             logger.error('Could not find image info for %s' % name)
+            if HostArch.dockerArch() != 'amd64':
+                print('The %s lab may not be available for %s computers, see docs/arm64/LAB-STATUS.md' % (labname, HostArch.dockerArch()))
             exit(1)
 
     # Check existence of /home/$USER/$HOST_HOME_XFER directory - create if necessary
