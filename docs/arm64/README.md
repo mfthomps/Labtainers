@@ -12,7 +12,8 @@ and what remains.  Behaviour on x86_64 is unchanged.  Per-lab status is in `LAB-
 * **Registry.** `config/labtainer.config` accepts `ARM64_REGISTRY`.  When it is set and the
   architecture is arm64, it replaces `DEFAULT_REGISTRY`; otherwise it is ignored.  Image names and
   tags are unchanged: `<ARM64_REGISTRY>/<lab>.<container>.student` and `<ARM64_REGISTRY>/labtainer.<base>`.
-  Pulls on x86_64 are untouched.  The setting ships commented out; nothing has been published.
+  Pulls on x86_64 are untouched.  The setting ships as `ARM64_REGISTRY ssdollahite`, the Docker Hub
+  namespace where the arm64 images built from this branch are published (see Images below).
   (The alternative, multi-architecture manifest lists under the existing `labtainers/` names, needs
   no registry setting but requires `InspectRemoteReg.py` to select a manifest by architecture, and
   can only be published by the owner of that namespace.)
@@ -101,10 +102,13 @@ Ubuntu 16.04 containers need the cgroup v1 systemd hierarchy, on arm64 as on x86
 on a host without it those containers freeze at start ("Failed to mount cgroup at
 /sys/fs/cgroup/systemd").
 
-## Images to publish
+## Images
 
-Nothing was pushed to a registry.  To make arm64 labs pullable, these would be published under
-the registry named by `ARM64_REGISTRY`, with the same repository names as on amd64:
+The arm64 images are published on Docker Hub under `ssdollahite`, the registry named by
+`ARM64_REGISTRY`, with the same repository names as on amd64 and under new repository names only
+(no existing repository was written to).  The images of 62 labs are there; iptables, softplc,
+mariadbtst, netflow, ossec, pcap-lib, remote-dns and sql-inject are not (see `LAB-STATUS.md`).
+Published:
 
 * bases: `labtainer.ubuntu-systemd`, `labtainer.base`, `labtainer.network`, `labtainer.network.ssh`,
   `labtainer.wireshark`, `labtainer.firefox`, `labtainer.tap`, `labtainer.netmon`, `labtainer.mysql`,
@@ -115,7 +119,7 @@ the registry named by `ARM64_REGISTRY`, with the same repository names as on amd
   each carrying the labels `publish.py` sets.
 
 `arm64-images.csv` lists every arm64 image built so far with its size (the sizes include the
-layers an image shares with its base); none is published.  `tools/push-arm64.sh` pushes one image
+layers an image shares with its base).  `tools/push-arm64.sh` pushes one image
 and refuses a repository name that already exists; for a lab image it adds the `version` and `base`
 labels and the `base_image<id>` tag that `distrib/publish.py` gives a published image.
 
