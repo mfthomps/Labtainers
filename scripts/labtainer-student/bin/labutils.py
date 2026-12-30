@@ -658,6 +658,54 @@ def checkSbin(lab_path, name):
     else:
         return True
     
+def docker_create_hint(err):
+    '''
+    Given what a failed "docker create" wrote to stderr, return a short
+    remediation for the failures a student can fix, or None if the failure
+    is not one of those.  Pure function, no Docker needed, so it can be tested
+    on its own, see test_docker_create_hint.py.
+    '''
+    if not err:
+        return None
+    if 'Cannot connect to the Docker daemon' in err:
+        return 'Docker seems not to be running.\nTry "sudo systemctl restart docker"'
+    if 'mac-address per network' in err:
+        # e.g., "specify mac-address per network" requires API version 1.44,
+        # but the Docker daemon API version is 1.43
+        return ('The Docker daemon on this computer is too old for this lab.\n'
+                'The lab assigns a MAC address to a container on one of its networks,\n'
+                'which needs Docker Engine API version 1.44, i.e., Docker 25.0 or newer.\n'
+                'Upgrade the Docker engine, and then restart the Docker daemon, e.g.,\n'
+                '"sudo systemctl restart docker", or reboot.  Upgrading only the docker\n'
+                'command line client is not enough.  Use "docker version" to see the\n'
+                'API version of the running daemon (the Server section).')
+    if 'requires API version' in err:
+        return ('The Docker daemon on this computer is too old for an option this lab uses.\n'
+                'Upgrade the Docker engine, and then restart the Docker daemon, e.g.,\n'
+                '"sudo systemctl restart docker", or reboot.  Upgrading only the docker\n'
+                'command line client is not enough.  Use "docker version" to see the\n'
+                'API version of the running daemon (the Server section).')
+    return None
+
+''' Hints from docker_create_hint already shown during this lab start, so that
+    a lab having several containers that fail the same way shows the hint once. '''
+create_hints_shown = set()
+
+def ReportCreateFailure(container_name, err):
+    '''
+    Tell the student why a container could not be created.  The reason was
+    otherwise only in the log.  Written as one string, ending in a blank line
+    because the progress line of DoStart and ParamForStudent rewrites the
+    line above the cursor.
+    '''
+    msg = '\n\nERROR: could not create container %s\nDocker said: %s\n' % (container_name, err.strip())
+    hint = docker_create_hint(err)
+    if hint is not None and hint not in create_hints_shown:
+        create_hints_shown.add(hint)
+        msg = msg + '%s\n' % hint
+    sys.stdout.write(msg + '\n')
+    sys.stdout.flush()
+
 def CreateSingleContainer(labtainer_config, start_config, container, lab_path, mysubnet_name=None, mysubnet_ip=None, quiet=False):
     ''' create a single container -- or all clones of that container per the start.config '''
     retval = True
@@ -821,9 +869,7 @@ def CreateSingleContainer(labtainer_config, start_config, container, lab_path, m
             returncode, out, err = RunCmd(createsinglecommand)
             if CmdFailed(returncode, err):
                 logger.debug('command was %s' % createsinglecommand)
-                if 'Cannot connect to the Docker daemon' in err:
-                    print('\n\nERROR: Docker seems not to be running.')
-                    print('Try "sudo systemctl restart docker"\n\n')
+                ReportCreateFailure(clone_fullname, err)
                 logger.error('CreateSingleContainer %s' % err)
                 retval = False
                 break
@@ -1999,6 +2045,7 @@ def DoStart(start_config, labtainer_config, lab_path,
         except:
             pass
     ClearStartSync()    
+    create_hints_shown.clear()
     student_email = None
     threads = []
     results = []
@@ -2033,11 +2080,21 @@ def DoStart(start_config, labtainer_config, lab_path,
         t.join()
         logger.debug('joined %s' % t.getName())
     dockerPull.moveUp(1)
-    progress = 'Started %d containers, %d completed initialization. Done.\n' % (len(threads), len(threads))
+    ''' each worker thread reports at most one result, and False if it failed '''
+    num_fail = min(results.count(False), len(threads))
+    if num_fail == 0:
+        progress = 'Started %d containers, %d completed initialization. Done.\n' % (len(threads), len(threads))
+    else:
+        progress = 'Started %d containers, %d completed initialization, %d failed.\n' % (len(threads),
+                      len(threads) - num_fail, num_fail)
     dockerPull.clearLine()
     sys.stdout.write(progress)
 
     if False in results:
+        sys.stdout.flush()
+        sys.stderr.write('ERROR: the lab did not start, %d of %d containers failed.  Stopping the lab.\n' % (num_fail,
+                      len(threads)))
+        sys.stderr.write('See any messages above, and $LABTAINER_DIR/logs/labtainer.log\n')
         DoStop(start_config, labtainer_config, lab_path, False, run_container, servers)
         logger.error('DoStartOne has at least one failure!')
         sys.exit(1)
