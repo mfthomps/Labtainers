@@ -30,6 +30,9 @@ POSSIBILITY OF SUCH DAMAGE.
 END
 # parameterize.sh
 #
+# Everything below is logged to /tmp/parameterize.sh.log inside the container.  On a fatal
+# error the caller (labutils.py ParameterizeMyContainer) reads the tail of that log over a
+# second docker exec, so there is no need to keep a copy of the caller's stderr open here.
 exec &> /tmp/parameterize.sh.log
 echo "start parameterize.sh"
 date
@@ -48,6 +51,23 @@ LAB_PARAMCONFIGFILE="$HOME/.local/config/parameter.config"
 LOCKDIR=/tmp/.mylockdir
 mkdir "$LOCKDIR" >/dev/null 2>&1
 
+# A critical step failed: this container is NOT parameterized.  Log the reason and exit
+# non-zero, without creating /var/labtainer/did_param; the caller (labutils.py
+# ParameterizeMyContainer) reads the tail of this log to report it.  This script has no
+# "set -e" (fixlocal.sh and other steps may return non-zero harmlessly), so without this a
+# failed step went unnoticed and the script exited zero.
+fatal_param() {
+    echo "FATAL: $1"
+    rmdir "$LOCKDIR" >/dev/null 2>&1
+    exit 1
+}
+# A best-effort step returned non-zero: note it in the log and carry on.
+warn_param() {
+    if [ "$2" -ne 0 ]; then
+        echo "WARNING: $1 returned $2, continuing"
+    fi
+}
+
 #echo "number of argument is $#"
 #echo "argument is $@"
 
@@ -62,7 +82,7 @@ then
     echo "       <CONTAINER_NAME> -- name of the container"
     echo "       <version> -- version of container image"
     echo "       <host_display> -- host DISPLAY env variable"
-    exit 1
+    fatal_param "expected 8 arguments, got $#"
 fi
 
 CONTAINER_USER=$1
@@ -84,6 +104,7 @@ echo "" > $WATERMARK_NAMEFILE
 
 # more ownership fu from Docker foibles
 echo $CONTAINER_PASSWORD | sudo -S chown -R $CONTAINER_USER:$CONTAINER_USER $HOME/.local
+warn_param "chown of $HOME/.local" $?
 # fix ownship of system file from _system directory.  Docker!
 #previous_match_string=""
 while read f;do
@@ -105,6 +126,7 @@ done < $HOME/.local/sys_manifest.list
 if [[ -f /etc/sudoers.new ]]; then
     # Docker!
     echo $CONTAINER_PASSWORD | sudo -S mv /etc/sudoers.new /etc/sudoers
+    warn_param "move of /etc/sudoers.new" $?
 fi
 
 echo $CONTAINER_PASSWORD | sudo rm -f /run/nologin
@@ -118,6 +140,10 @@ fi
 
 # call ParameterParser.py (passing $LAB_INSTANCE_SEED)
 echo $CONTAINER_PASSWORD | sudo -S $HOME/.local/bin/ParameterParser.py $CONTAINER_USER $LAB_INSTANCE_SEED $CONTAINER_NAME $LAB_PARAMCONFIGFILE 
+result=$?
+if [ $result -ne 0 ]; then
+    fatal_param "ParameterParser.py failed with exit status $result, the lab parameters were not applied"
+fi
 echo "back from ParameterParser.py"
 date
 # If file $HOME/.local/bin/fixlocal.sh exists, run it
@@ -128,6 +154,8 @@ then
     else
         su -c "$HOME/.local/bin/fixlocal.sh $CONTAINER_PASSWORD $CONTAINER_USER 2>>/tmp/fixlocal.output" $CONTAINER_USER
     fi
+    # fixlocal.sh is written by the lab designer; its exit status is not a contract
+    warn_param "fixlocal.sh" $?
 fi
 echo "back from fixlocal.sh"
 date
@@ -145,6 +173,7 @@ if [ -f /var/tmp/home.tar ]; then
    cd $HOME
    tar tvf /var/tmp/home.tar > $HOME/.local/config/mytar_list.txt
    tar xf /var/tmp/home.tar 
+   warn_param "expansion of /var/tmp/home.tar" $?
    echo $CONTAINER_PASSWORD | sudo -S rm /var/tmp/home.tar
    echo "expanded /var/tmp/home.tar to $HOME" >>/tmp/parameterize.out 2>&1
 fi
@@ -153,6 +182,7 @@ date
 
 export DISPLAY=$HOST_DISPLAY
 echo $CONTAINER_PASSWORD | sudo -S $HOME/.local/bin/hookBash.sh $HOME 2>>/tmp/hookBash.output
+warn_param "hookBash.sh" $?
 
 # restore the apt/yum sources (if not done already)
 export APT_SOURCE=NO
@@ -189,6 +219,9 @@ fi
 # Indicate the container has been parameterized
 PERMLOCKDIR=/var/labtainer/did_param
 echo $CONTAINER_PASSWORD | sudo -S mkdir -p "$PERMLOCKDIR" 
+if [[ ! -d "$PERMLOCKDIR" ]]; then
+    fatal_param "could not create $PERMLOCKDIR"
+fi
 echo "done with parameterize.sh"
 date
 echo "do mynotify service"
